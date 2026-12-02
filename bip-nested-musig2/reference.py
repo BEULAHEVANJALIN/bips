@@ -405,7 +405,7 @@ def get_session_values(session_ctx: SessionContext, pk: PlainPk) -> Tuple[Point,
         e = (e * a_) % n
     return (Q, gacc, tacc, b, R, e)
 
-def sign(secnonce: bytearray, sk: bytes, session_ctx: SessionContext) -> Tuple[bytes, bytes]:
+def sign(secnonce: bytearray, sk: bytes, session_ctx: SessionContext) -> bytes:
     (Q, gacc, _, b, R, e) = get_session_values(session_ctx, individual_pk(sk))
     k_1_ = int_from_bytes(bytes(secnonce[0:32]))
     k_2_ = int_from_bytes(bytes(secnonce[32:64]))
@@ -437,7 +437,7 @@ def sign(secnonce: bytearray, sk: bytes, session_ctx: SessionContext) -> Tuple[b
     pubnonce = cbytes(R_s1) + cbytes(R_s2)
     # Optional correctness check. The result of signing should pass signature verification.
     assert partial_sig_verify(psig, pubnonce, pk, session_ctx)
-    return xbytes(R), psig
+    return psig
 
 def partial_sig_verify(psig: bytes, pubnonce: bytes, pk: bytes, session_ctx: SessionContext) -> bool:
     (Q, gacc, _, b, R, e) = get_session_values(session_ctx, PlainPk(pk))

@@ -232,7 +232,8 @@ def test_sign_verify():
         assert 0 < k1 < ref.n and 0 < k2 < ref.n, f'{case_id}: invalid nonce scalars'
         pubnonce = ref.cbytes(ref.point_mul(ref.G, k1)) + ref.cbytes(ref.point_mul(ref.G, k2))
         assert pubnonce == signer.out, f'{case_id}: secret/public nonce mismatch'
-        _, psig = ref.sign(secnonce, sk, ctx)
+        psig = ref.sign(secnonce, sk, ctx)
+        assert isinstance(psig, bytes) and len(psig) == 32
         expected = bytes.fromhex(case['expected'])
         assert psig == expected, (
             f'{case_id}: {signer_path}: partial signature mismatch\n'
