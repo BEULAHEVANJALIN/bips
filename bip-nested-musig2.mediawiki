@@ -127,7 +127,7 @@ This specification instantiates their roles as follows:
 * ''b&#780;'' is the accumulated nonce-binding factor ''b&#780; = b<sub>0</sub>·b<sub>1</sub>·...·b<sub>&Lambda;−1</sub> mod n''.<br>Because this specification uses the BIP327 two-nonce construction, ''b&#780;'' is the coefficient multiplying the leaf signer's second secret nonce in its nested partial-signature equation.
 * ''c'' is the BIP340 challenge ''c = int(hash<sub>BIP0340/challenge</sub>(xbytes(R) || xbytes(Q) || m)) mod n'', where ''Q'' is the final root aggregate public key and ''R'' is the final effective nonce point.
 * ''c&#780;'' is the accumulated challenge coefficient ''c&#780; = c·a<sub>0</sub>·a<sub>1</sub>·...·a<sub>&Lambda;−1</sub> mod n''. It is the coefficient multiplying the leaf signer's secret-key contribution.
-* Let ''out<sub>0</sub> = cbytes_ext(R<sub>1,0</sub>) || cbytes_ext(R<sub>2,0</sub>)''. Compute ''R' = R<sub>1,0</sub> + b<sub>0</sub>·R<sub>2,0</sub>''.<br>If ''R'' is the point at infinity, let ''R = G''; otherwise, let ''R = R''. This is the unchanged BIP327 root effective-nonce rule.<br>Intermediate binding factors do not appear explicitly in this root expression because they have already been incorporated into nested nonce contributions by preceding invocations of ''NonceAggExt''.
+* Let ''out<sub>0</sub> = cbytes_ext(R<sub>1,0</sub>) || cbytes_ext(R<sub>2,0</sub>)''. Compute ''R' = R<sub>1,0</sub> + b<sub>0</sub>·R<sub>2,0</sub>''.<br>If ''is_infinite(R')'', let ''R = G''; otherwise, let ''R = R' ''. This is the unchanged BIP327 root effective-nonce rule.<br>Intermediate binding factors do not appear explicitly in this root expression because they have already been incorporated into nested nonce contributions by preceding invocations of ''NonceAggExt''.
 
 
 ===Tagged Hashes===
@@ -267,7 +267,7 @@ For the BIP327 two-nonce instantiation, only the second internal aggregate nonce
 
 ====Points at Infinity====
 
-An internal aggregate nonce produced by BIP327 ''NonceAgg'' may contain the point at infinity, represented by 33 zero bytes using ''cbytes_ext''. Accordingly, ''NonceAggExt'' parses the two components of its input using ''cpoint_ext''. An external nonce, however, is used as an ordinary participant nonce in the parent's unchanged BIP327 ''NonceAgg'' invocation. Its two components must therefore be ordinary finite compressed points. Consequently, ''NonceAggExt'' fails if either of its output components would be the point at infinity. It MUST NOT replace an infinite component with ''G'' or any other point. The scalar ''b'' MUST NOT be replaced with a nonzero value when the tagged hash yields ''b = 0''. If ''b = 0'' causes an external nonce component to be the point at infinity, ''NonceAggExt'' fails. For honestly generated session values, such events occur only with negligible probability. This non-root behavior is distinct from BIP327 root nonce processing. At the root, ''out<sub>0</sub>'' remains an aggregate nonce and its components are parsed using ''cpoint_ext''. After computing ''R' = R<sub>1,0</sub> + b<sub>0</sub>⋅R<sub>2,0</sub>'', the unchanged BIP327 rule applies: if ''R''' is the point at infinity, the final effective nonce is set to ''R = G''.
+An internal aggregate nonce produced by BIP327 ''NonceAgg'' may contain the point at infinity, represented by 33 zero bytes using ''cbytes_ext''. Accordingly, ''NonceAggExt'' parses the two components of its input using ''cpoint_ext''. An external nonce, however, is used as an ordinary participant nonce in the parent's unchanged BIP327 ''NonceAgg'' invocation. Its two components must therefore be ordinary finite compressed points. Consequently, ''NonceAggExt'' fails if either of its output components would be the point at infinity. It MUST NOT replace an infinite component with ''G'' or any other point. The scalar ''b'' MUST NOT be replaced with a nonzero value when the tagged hash yields ''b = 0''. If ''b = 0'' causes an external nonce component to be the point at infinity, ''NonceAggExt'' fails. For honestly generated session values, such events occur only with negligible probability. This non-root behavior is distinct from BIP327 root nonce processing. At the root, ''out<sub>0</sub>'' remains an aggregate nonce and its components are parsed using ''cpoint_ext''. After computing ''R' = R<sub>1,0</sub> + b<sub>0</sub>⋅R<sub>2,0</sub>'', the unchanged BIP327 rule applies: if ''is_infinite(R')'', the final effective nonce is set to ''R = G''; otherwise, ''R = R' ''.
 
 ===Session Context===
 
@@ -322,8 +322,11 @@ Internal Algorithm ''GetSessionValues(session_ctx, pk)'':
 * Let ''b<sub>0</sub> = int(hash<sub>MuSig/noncecoef</sub>(nonce_path[0] || xbytes(Q) || m)) mod n''.
 * Let ''R'<sub>1</sub> = cpoint_ext(nonce_path[0][0:33])''; if that fails, fail.
 * Let ''R'<sub>2</sub> = cpoint_ext(nonce_path[0][33:66])''; if that fails, fail.
-* Let ''R = R'<sub>1</sub> + b<sub>0</sub>⋅R'<sub>2</sub>''.
-* If '''R'' is the point at infinity, let ''R = G''. Otherwise, let ''R = R'''.
+* Let ''R' = R'<sub>1</sub> + b<sub>0</sub>⋅R'<sub>2</sub>''.
+* If ''is_infinite(R')'':
+** Let final nonce ''R = G''.
+* Else:
+** Let final nonce ''R = R' ''.
 * Let ''b̌ = b<sub>0</sub>·b<sub>1</sub>·...·b<sub>Λ−1</sub> mod n''.
 * Let ''c = int(hash<sub>BIP0340/challenge</sub>(xbytes(R) || xbytes(Q) || m)) mod n''.
 * Let ''č = c·a<sub>0</sub>·a<sub>1</sub>·...·a<sub>Λ−1</sub> mod n''.
