@@ -44,14 +44,14 @@ NestedMuSig2 arranges signers in a tree. The leaves hold individual signing keys
 
 ===Optionality of Features===
 
-As in BIP327, implementations may omit features that their applications do not need. Optional features include:
+As in BIP327, implementations MAY omit features that their applications do not need. Optional features include:
 * Applying plain tweaks after X-only tweaks at the root.
 * Applying root aggregate-key tweaks at all.
 * Supporting messages whose length is not exactly 32 bytes.
 * Identifying a disruptive participant after an abort; aborting when an algorithm requires it remains mandatory.
 * Supporting duplicate participant public keys within an aggregation node, including keys representing nested groups.
 
-Implementations must reject unsupported inputs rather than silently ignore them. For example, an implementation restricted to 32-byte messages must fail when given a message of another length. Tests for unsupported features may expect rejection or be skipped where appropriate. The reference implementation continues to support all specified features and run all required test-vector suites.
+Implementations MUST reject unsupported inputs rather than silently ignore them. For example, an implementation restricted to 32-byte messages MUST fail when given a message of another length. Tests for unsupported features MAY expect rejection or be skipped where appropriate. The reference implementation continues to support all specified features and run all required test-vector suites.
 
 ===Public Key Aggregation===
 
@@ -71,15 +71,17 @@ Before round 2, each signer obtains the message, root tweaks, cosigner public ke
 '''Round 2: Partial signing and aggregation.'''
 Each leaf signer runs ''Sign'' using its secret key, secret nonce, and [[#session-context|Session Context]]. Each non-root group combines its participants' partial signatures with ''PartialSigAggIntermediate'' and forwards one partial signature to its parent. The root uses ''PartialSigAgg'' to combine its participants' contributions and account for any root tweaks, producing the final BIP340 signature. Contributions can be checked with ''PartialSigVerify'', and the completed signature can be checked with ordinary BIP340 verification.
 
-A secret nonce must be used for only one signing attempt, even if that attempt fails.
+A secret nonce MUST be used for only one signing attempt, even if that attempt fails.
 
 ===Identifying Disruptive Signers===
 
 Before combining partial signatures, an aggregator can use ''[[#partial-signature-verification|PartialSigVerify]]'' to check each participant's contribution against its public key, public nonce, and [[#session-context|Session Context]]. For a leaf signer, this uses its individual key and nonce. For a nested group, it uses the group's aggregate plain public key, external nonce, and Session Context truncated to its position in the parent group.
 
-A failed check identifies an invalid contribution for that session. If the participant is a nested group, the parent can identify the failing group; finding a particular leaf requires checking the contributions inside that group. Applications needing this information should retain participant contributions and ensure that the parties agree on the session being checked. Not every abort can be attributed to an individual signer; see [[#identifiable-aborts|Identifiable Aborts]].
+A failed check identifies an invalid contribution for that session. If the participant is a nested group, the parent can identify the failing group; finding a particular leaf requires checking the contributions inside that group. Applications needing this information SHOULD retain participant contributions and ensure that the parties agree on the session being checked. Not every abort can be attributed to an individual signer; see [[#identifiable-aborts|Identifiable Aborts]].
 
 ==Specification==
+
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in [https://www.rfc-editor.org/info/rfc2119 RFC 2119] and [https://www.rfc-editor.org/info/rfc8174 RFC 8174] when, and only when, they appear in all capitals, as shown here.
 
 This specification builds directly on [https://github.com/bitcoin/bips/blob/master/bip-0327.mediawiki BIP327]. Unless explicitly stated otherwise, the notation, secp256k1 constants, point operations, serialization functions, and tagged-hash construction defined in BIP327 apply to this specification. In particular, this specification uses the BIP327 functions ''int(x)'', ''bytes(k, x)'', ''xbytes'', ''cbytes'', ''cbytes_ext'', ''cpoint'', ''cpoint_ext'', and ''has_even_y'', and the tagged hash construction ''hash<sub>tag</sub>(x)''.
 
@@ -563,7 +565,7 @@ This specification does not define a new output script descriptor expression for
 
 Wallets, hardware signers, remote signers, and coordinator protocols that understand only BIP327 MUST NOT assume that they can participate internally in a NestedMuSig2 subtree without additional support.
 
-NestedMuSig2-aware software must additionally understand at least:
+NestedMuSig2-aware software MUST additionally support at least:
 * recursive public-key aggregation;
 * the distinction between internal and external aggregate nonces;
 * ''NonceAggExt'';
@@ -571,7 +573,7 @@ NestedMuSig2-aware software must additionally understand at least:
 * accumulated key and nonce coefficients; and
 * intermediate partial-signature aggregation.
 
-Applications must also coordinate the nested first- and second-round message flow required to move aggregate contributions between child and parent aggregation nodes. No particular wallet, hardware-signing, PSBT, descriptor, or transport protocol integration is defined by this BIP unless explicitly stated elsewhere.
+Applications MUST also coordinate the nested first- and second-round message flow required to move aggregate contributions between child and parent aggregation nodes. No particular wallet, hardware-signing, PSBT, descriptor, or transport protocol integration is defined by this BIP unless explicitly stated elsewhere.
 
 ===ECDSA Compatibility===
 
@@ -658,7 +660,7 @@ This specification uses two nonce points per signer (''ν = 2''), as in BIP327. 
 
 This BIP targets shallow signer hierarchies, preferably with an application-level maximum depth ''D'' of 2 to 4. These cover the needs of most motivating applications; the paper notes that most require at most two aggregation levels. Here, ''D'' bounds every signer's path length ''Λ'': flat MuSig2 has depth 1, and a subgroup signing within an outer session has depth 2. It measures signer nesting, not transaction-tree depth.
 
-The preferred range is an application policy, not a proven security cutoff. The concrete AGM+ROM bound degrades exponentially with ''D'' and also depends on signing and hash-query budgets. Applications should consider these parameters when choosing their supported depth; the paper does not assign concrete security strengths to particular depths. Its ROM-only proof requires more nonces, while its MerkleNestedMuSig2 variant offers better depth dependence with additional commitment data. Neither alternative is specified by this BIP.<span id="cite-nested-depth"></span><sup>[[#note-nested-depth|2]]</sup>
+The preferred range is an application policy, not a proven security cutoff. The concrete AGM+ROM bound degrades exponentially with ''D'' and also depends on signing and hash-query budgets. Applications SHOULD consider these parameters when choosing their supported depth; the paper does not assign concrete security strengths to particular depths. Its ROM-only proof requires more nonces, while its MerkleNestedMuSig2 variant offers better depth dependence with additional commitment data. Neither alternative is specified by this BIP.<span id="cite-nested-depth"></span><sup>[[#note-nested-depth|2]]</sup>
 
 This specification additionally makes concrete interoperability choices not defined by the abstract construction in the paper, including:
 * BIP327 optimized key aggregation;
@@ -839,7 +841,7 @@ Large or deeply nested trees can also consume substantial public-state, hashing,
 
 ===Transport and Transcript Security===
 
-This BIP does not define a network transport protocol. Applications must ensure that received protocol values are associated with the intended signing session and, where necessary, with the participant or aggregator that supplied them.
+This BIP does not define a network transport protocol. Applications MUST ensure that received protocol values are associated with the intended signing session and, where necessary, with the participant or aggregator that supplied them.
 
 Depending on the application threat model, suitable mechanisms may include:
 * unique session identifiers;
@@ -859,7 +861,7 @@ Implementations SHOULD minimize unnecessary copies of:
 * secret nonce scalars; and
 * secret intermediate scalar values.
 
-Where reliable immediate memory erasure is unavailable, implementations should nevertheless structure ownership of secret nonce state so that consumed nonce material cannot be reused.
+Where reliable immediate memory erasure is unavailable, implementations SHOULD structure ownership of secret nonce state so that nonce material already passed to ''Sign'' (consumed) cannot be reused.
 
 ===Final Signature Verification===
 
