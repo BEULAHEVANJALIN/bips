@@ -794,7 +794,7 @@ Implementations supporting root tweaks SHOULD include interoperability tests cov
 
 ===Point-at-Infinity Handling===
 
-Exceptional-point behavior MUST be implemented exactly as specified. Internal aggregate nonce components may be the point at infinity and are encoded using BIP327 ''cbytes_ext''. External nonce components, however, are consumed by the parent's BIP327 ''NonceAgg'' as participant nonce points and MUST therefore must not be infinite or ''G''.
+Exceptional-point behavior MUST be implemented exactly as specified. Internal aggregate nonce components may be the point at infinity and are encoded using BIP327 ''cbytes_ext''. External nonce components, however, are consumed by the parent's BIP327 ''NonceAgg'' as participant nonce points and therefore MUST NOT be the point at infinity. A finite external nonce component equal to ''G'' is valid, but an infinite component MUST NOT be replaced by ''G''.
 
 Consequently:
 * ''NonceAggExt'' MUST fail if an external nonce component would be infinity;
