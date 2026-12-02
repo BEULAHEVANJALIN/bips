@@ -1,0 +1,15 @@
+{
+  "upstream_repo": "https://github.com/bitcoin/bips",
+  "upstream_commit": "61a775497f821b5e985c132c3d5a01f9272d9d60",
+  "bip327_version": "1.0.5",
+  "reference_py_sha256": "1167993fe159c39c004f74d9046e931ae700a2ce9203c4cf58a51a000c1294e8",
+  "vectors_sha256": {
+    "key_sort_vectors.json": "2389fa0c146cfd7455c643ca240ec32835dcfc916f430f50dd94d0b49c9ea16c",
+    "key_agg_vectors.json": "71a03a1fb8ed4f208c982afe43d665914fb69c06158fc8b4adc9957fa024b33d",
+    "nonce_gen_vectors.json": "13d8202d2f7441ddd7526d41aa515237881911f3a6e0834f3fdc90451205ae86",
+    "nonce_agg_vectors.json": "8409e87b81ea769759598ad3ce53b277a78afffb3a490a86ce02c4d69984524b",
+    "sign_verify_vectors.json": "0da58e7f0748a9a2744c5a4ab090f76d70f6404d9407d947771d3366020c437a",
+    "tweak_vectors.json": "0728ae291666d39d9baa46f2e9d928c08948e7ab7af7fce6d8315ed12ebea282",
+    "sig_agg_vectors.json": "30a1e1158123bf1d8080ccbc586052f5fc8473e9e7b27608ce6db37c34cfa060"
+  }
+}
