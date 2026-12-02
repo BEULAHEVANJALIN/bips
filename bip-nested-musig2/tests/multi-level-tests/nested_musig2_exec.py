@@ -57,16 +57,19 @@ def round2(node: Node, session_ctx: SessionContext, rand:bytes = None):
         node.out_ = s
 
 
-def simulate_sign_test(node):
+def simulate_sign_test(node, pass_tweaked_aggpk: bool = True):
     msg = secrets.token_bytes(32)
     # Setup
     key_gen_tree(node)
 
-    aggx = get_xonly_pk(node.keyagg_ctx)
-    round1(node, aggx, msg)
-
     tweaks = [secrets.token_bytes(32) for _ in range(4)]
     is_xonly = [secrets.choice([False, True]) for _ in range(4)]
+    tweaked_pubkey_ctx = apply_tweaks(node.keyagg_ctx, tweaks, is_xonly)
+    # Per Nonce Generation, aggpk when provided MUST be the final tweaked
+    # root X-only aggregate public key (or omitted if not yet determined).
+    aggx = get_xonly_pk(tweaked_pubkey_ctx) if pass_tweaked_aggpk else None
+    round1(node, aggx, msg)
+
     session_ctx = SessionContext(
         nonce_path=[],
         pk_tree=[],
@@ -78,7 +81,6 @@ def simulate_sign_test(node):
 
     R = node.state_
     assert(verify_r(node, R))
-    tweaked_pubkey_ctx = apply_tweaks(node.keyagg_ctx, tweaks, is_xonly)
     assert(schnorr_verify(msg, get_xonly_pk(tweaked_pubkey_ctx), R + node.out_))
 
 def verify_r(node: Node, R: bytes):
