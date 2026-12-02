@@ -288,7 +288,10 @@ def test_tweak_vectors() -> None:
         other_pubkeys = [pk for pk in pubkeys if pk != pubkeys[signer_index]]
         aggnonce = nonce_agg(pubnonces)
         session_ctx =  SessionContext([aggnonce], [other_pubkeys], tweaks, is_xonly, msg)
-        assert_raises(exception, lambda: sign(secnonce, sk, session_ctx), except_fn)
+        # WARNING: Fresh test-only copy per vector case; sign consumes its secnonce
+        # before failing operations.
+        secnonce_tmp = bytearray(secnonce)
+        assert_raises(exception, lambda: sign(secnonce_tmp, sk, session_ctx), except_fn)
 
 def test_sig_agg_vectors() -> None:
     vector_file = VECTORS_DIR / 'sig_agg_vectors.json'

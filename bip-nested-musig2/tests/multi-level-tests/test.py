@@ -373,9 +373,86 @@ def test_session_nonce_validation():
     assert ref.get_session_values(ctx, pk)[4] == ref.G
 
 
+def test_secnonce_consumed_on_failure():
+    """Regression tests: a valid 97-byte secnonce cannot be reused after any failing Sign."""
+    import hashlib
+    def det(label: str) -> bytes:
+        return hashlib.sha256(label.encode()).digest()
+    sk_a, sk_b, sk_c = det('c2-a'), det('c2-b'), det('c2-c')
+    pk_a, pk_b, pk_c = ref.individual_pk(sk_a), ref.individual_pk(sk_b), ref.individual_pk(sk_c)
+    keyagg_g = ref.key_agg(ref.key_sort([pk_a, pk_b]))
+    pk_g = ref.PlainPk(ref.cbytes(keyagg_g.Q))
+    msg = det('c2-msg')
+    _, pub_b = ref.nonce_gen_internal(det('c2-rB'), sk_b, pk_b, None, msg, None)
+    _, pub_c = ref.nonce_gen_internal(det('c2-rC'), sk_c, pk_c, None, msg, None)
+
+    def make_valid_session(seed: str):
+        sec_a, pub_a = ref.nonce_gen_internal(det(seed), sk_a, pk_a, None, msg, None)
+        out_g = ref.nonce_agg([pub_a, pub_b])
+        ext_g = ref.nonce_agg_ext(out_g, keyagg_g.Q)
+        out_0 = ref.nonce_agg([ext_g, pub_c])
+        valid_ctx = ref.SessionContext([out_0, out_g], [[pk_c], [pk_b]], [], [], msg)
+        return sec_a, valid_ctx
+
+    def assert_reuse_rejected(secnonce, valid_ctx, case_name):
+        assert bytes(secnonce[:64]) == b'\x00' * 64, f'{case_name}: secnonce scalars not erased'
+        try:
+            ref.sign(secnonce, sk_a, valid_ctx)
+        except ValueError as err:
+            assert str(err) == 'first secnonce value is out of range.', f'{case_name}: {err}'
+        else:
+            raise AssertionError(f'{case_name}: consumed secnonce was reused!')
+
+    # 1. Malformed nonce_path entry (65-byte aggnonce) fails in GetSessionValues
+    sec1, ctx1 = make_valid_session('c2-case1')
+    bad_ctx1 = ref.SessionContext([ctx1.nonce_path[0], ctx1.nonce_path[1][:-1]], ctx1.pk_tree, [], [], msg)
+    try:
+        ref.sign(sec1, sk_a, bad_ctx1)
+        raise AssertionError('case1: expected failure')
+    except ref.InvalidContributionError as err:
+        assert (err.signer, err.contrib) == (1, 'aggnonce')
+    assert_reuse_rejected(sec1, ctx1, 'malformed_nonce_path')
+
+    # 2. Invalid cosigner pubkey fails in GetSessionValues
+    sec2, ctx2 = make_valid_session('c2-case2')
+    bad_pk = b'\x04' + pk_b[1:]
+    bad_ctx2 = ref.SessionContext(ctx2.nonce_path, [[pk_c], [bad_pk]], [], [], msg)
+    try:
+        ref.sign(sec2, sk_a, bad_ctx2)
+        raise AssertionError('case2: expected failure')
+    except ref.InvalidContributionError as err:
+        assert err.contrib == 'pubkey'
+    assert_reuse_rejected(sec2, ctx2, 'invalid_cosigner_pk')
+
+    # 3. Invalid root tweak (t == n) fails in GetSessionValues
+    sec3, ctx3 = make_valid_session('c2-case3')
+    bad_ctx3 = ref.SessionContext(ctx3.nonce_path, ctx3.pk_tree, [ref.bytes_from_int(ref.n)], [False], msg)
+    try:
+        ref.sign(sec3, sk_a, bad_ctx3)
+        raise AssertionError('case3: expected failure')
+    except ValueError:
+        pass
+    assert_reuse_rejected(sec3, ctx3, 'invalid_root_tweak')
+
+    # 4. Wrong secret key (pk != secnonce[64:97]) fails before GetSessionValues
+    sec4, ctx4 = make_valid_session('c2-case4')
+    try:
+        ref.sign(sec4, sk_b, ctx4)
+        raise AssertionError('case4: expected failure')
+    except ValueError as err:
+        assert str(err) == 'Public key does not match nonce_gen argument'
+    assert_reuse_rejected(sec4, ctx4, 'mismatched_sk')
+
+    # 5. Successful Sign also consumes secnonce
+    sec5, ctx5 = make_valid_session('c2-case5')
+    ref.sign(sec5, sk_a, ctx5)
+    assert_reuse_rejected(sec5, ctx5, 'post_success_reuse')
+
+
 if __name__ == '__main__':
     test_key_agg()
     test_nonce_agg()
     test_sign_verify()
     test_sig_agg()
     test_session_nonce_validation()
+    test_secnonce_consumed_on_failure()
