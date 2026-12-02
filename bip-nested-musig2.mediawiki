@@ -852,14 +852,14 @@ This BIP is out of scope for such mechanisms.
 
 ===Side Channels and Secret Memory===
 
-The accompanying Python reference implementation is not suitable for production use. Production implementations SHOULD use constant-time cryptographic operations for computations involving secret scalars and MUST avoid implementation behavior that exposes secret keys or secret nonce material through avoidable side channels.
+The accompanying Python reference implementation is not suitable for production use. Production implementations MUST use constant-time cryptographic operations for computations involving secret scalars and MUST avoid implementation behavior that exposes secret keys or secret nonce material through avoidable side channels.
 
 Implementations SHOULD minimize unnecessary copies of:
 * secret signing keys;
 * secret nonce scalars; and
 * secret intermediate scalar values.
 
-Where reliable immediate memory erasure is unavailable, implementations should nevertheless structure ownership of secret nonce state so that consumed nonce material cannot be reused.
+Where reliable immediate memory erasure is unavailable, implementations MUST structure ownership of secret nonce state so that nonce material already passed to ''Sign'' (consumed) cannot be reused.
 
 ===Final Signature Verification===
 
