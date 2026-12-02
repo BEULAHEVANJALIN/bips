@@ -51,10 +51,11 @@ def round2(node: Node, session_ctx: SessionContext, rand:bytes = None):
 
         # Aggregating signatures of the children
         if node.is_root:
-            s = partial_sig_agg(psigs, node.state_, session_ctx, node.keyagg_ctx)
+            root_pks = key_sort([w.pk for w in node.children])
+            root_ctx = RootSessionContext(node.out_internal, root_pks, tweaks, is_xonly, msg)
+            node.out_ = partial_sig_agg(psigs, root_ctx)
         else:
-            s = partial_sig_agg(psigs, node.state_)
-        node.out_ = s
+            node.out_ = partial_sig_agg_intermediate(psigs)
 
 
 def simulate_sign_test(node):
@@ -79,7 +80,8 @@ def simulate_sign_test(node):
     R = node.state_
     assert(verify_r(node, R))
     tweaked_pubkey_ctx = apply_tweaks(node.keyagg_ctx, tweaks, is_xonly)
-    assert(schnorr_verify(msg, get_xonly_pk(tweaked_pubkey_ctx), R + node.out_))
+    assert node.out_[:32] == R
+    assert(schnorr_verify(msg, get_xonly_pk(tweaked_pubkey_ctx), node.out_))
 
 def verify_r(node: Node, R: bytes):
     if node.is_leaf():
