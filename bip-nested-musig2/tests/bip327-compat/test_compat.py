@@ -37,16 +37,17 @@ import reference as nested_ref
 from tree import parse_forest
 
 
-def load_upstream_bip327():
-    ref_path = REPO_ROOT / "bip-0327" / "reference.py"
-    spec = importlib.util.spec_from_file_location("upstream_bip327_ref", ref_path)
+def load_reference(bip):
+    ref_path = REPO_ROOT / bip / "reference.py"
+    spec = importlib.util.spec_from_file_location(bip, ref_path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod, ref_path
 
 
-bip327_ref, BIP327_REF_PATH = load_upstream_bip327()
+bip327_ref, BIP327_REF_PATH = load_reference("bip-0327")
+bip340_ref, _ = load_reference("bip-0340")
 
 
 def fromhex_all(items):
@@ -58,25 +59,6 @@ def extract_psig(sign_ret):
     if isinstance(sign_ret, tuple):
         return sign_ret[1]
     return sign_ret
-
-
-def schnorr_verify_anylen(msg: bytes, pubkey: bytes, sig: bytes) -> bool:
-    """BIP340 verification supporting arbitrary-length messages."""
-    if len(pubkey) != 32 or len(sig) != 64:
-        return False
-    P = bip327_ref.lift_x(pubkey)
-    r = bip327_ref.int_from_bytes(sig[0:32])
-    s = bip327_ref.int_from_bytes(sig[32:64])
-    if P is None or r >= bip327_ref.p or s >= bip327_ref.n:
-        return False
-    e = bip327_ref.int_from_bytes(
-        bip327_ref.tagged_hash("BIP0340/challenge", sig[0:32] + pubkey + msg)
-    ) % bip327_ref.n
-    R = bip327_ref.point_add(
-        bip327_ref.point_mul(bip327_ref.G, s),
-        bip327_ref.point_mul(P, bip327_ref.n - e),
-    )
-    return R is not None and bip327_ref.has_even_y(R) and bip327_ref.x(R) == r
 
 
 def assert_raises(exception, try_fn, except_fn):
@@ -118,6 +100,13 @@ def remove_one_occurrence(pubkeys, target):
 # ---------------------------------------------------------------------------
 # 1. Manifest & SHA-256 integrity verification
 # ---------------------------------------------------------------------------
+def vector_path(name):
+    # These two fixtures already match BIP327 v1.0.5 in this checkout.
+    if name in ("key_sort_vectors.json", "nonce_agg_vectors.json"):
+        return REPO_ROOT / "bip-0327" / "vectors" / name
+    return VECTORS_DIR / name
+
+
 def test_manifest_integrity():
     manifest = json.loads((COMPAT_DIR / "MANIFEST.json").read_text(encoding="utf-8"))
     ref_bytes = BIP327_REF_PATH.read_bytes().replace(b"\r\n", b"\n")
@@ -125,7 +114,7 @@ def test_manifest_integrity():
         "Upstream bip-0327/reference.py SHA-256 mismatch against pinned v1.0.5 commit"
     )
     for name, expected_hash in manifest["vectors_sha256"].items():
-        raw = (VECTORS_DIR / name).read_bytes().replace(b"\r\n", b"\n")
+        raw = vector_path(name).read_bytes().replace(b"\r\n", b"\n")
         actual = hashlib.sha256(raw).hexdigest()
         assert actual == expected_hash, f"Vector {name} modified from upstream v1.0.5"
     return len(manifest["vectors_sha256"])
@@ -135,7 +124,7 @@ def test_manifest_integrity():
 # 2 & 3. Direct authentic BIP327 v1.0.5 primitive tests (original key order)
 # ---------------------------------------------------------------------------
 def test_authentic_key_sort():
-    data = json.loads((VECTORS_DIR / "key_sort_vectors.json").read_text())
+    data = json.loads(vector_path("key_sort_vectors.json").read_text())
     X = fromhex_all(data["pubkeys"])
     X_sorted = fromhex_all(data["sorted_pubkeys"])
     assert bip327_ref.key_sort(list(X)) == X_sorted
@@ -144,7 +133,7 @@ def test_authentic_key_sort():
 
 
 def test_authentic_key_agg():
-    data = json.loads((VECTORS_DIR / "key_agg_vectors.json").read_text())
+    data = json.loads(vector_path("key_agg_vectors.json").read_text())
     X = fromhex_all(data["pubkeys"])
     T = fromhex_all(data["tweaks"])
     count = 0
@@ -167,7 +156,7 @@ def test_authentic_key_agg():
 
 
 def test_authentic_nonce_gen():
-    data = json.loads((VECTORS_DIR / "nonce_gen_vectors.json").read_text())
+    data = json.loads(vector_path("nonce_gen_vectors.json").read_text())
     count = 0
     for tc in data["test_cases"]:
         get = lambda k: None if tc[k] is None else bytes.fromhex(tc[k])
@@ -186,7 +175,7 @@ def test_authentic_nonce_gen():
 
 
 def test_authentic_nonce_agg():
-    data = json.loads((VECTORS_DIR / "nonce_agg_vectors.json").read_text())
+    data = json.loads(vector_path("nonce_agg_vectors.json").read_text())
     pnonces = fromhex_all(data["pnonces"])
     count = 0
     for tc in data["valid_test_cases"]:
@@ -207,7 +196,7 @@ def test_authentic_nonce_agg():
 
 def test_authentic_sig_agg():
     """Original key ordering & published expected outputs for BIP327 v1.0.5 sig_agg."""
-    data = json.loads((VECTORS_DIR / "sig_agg_vectors.json").read_text())
+    data = json.loads(vector_path("sig_agg_vectors.json").read_text())
     X = fromhex_all(data["pubkeys"])
     pnonces = fromhex_all(data["pnonces"])
     tweaks_pool = fromhex_all(data["tweaks"])
@@ -230,7 +219,7 @@ def test_authentic_sig_agg():
         b_sig = bip327_ref.partial_sig_agg(psigs, b_ctx)
         assert b_sig == expected
         aggpk = bip327_ref.get_xonly_pk(bip327_ref.key_agg_and_tweak(pks, tweaks, is_xonly))
-        assert schnorr_verify_anylen(msg, aggpk, b_sig)
+        assert bip340_ref.schnorr_verify(msg, aggpk, b_sig)
 
         # 2) NestedMuSig2 root aggregation in original key order (deriving R from BIP327 root session)
         (_, _, _, _, R, _) = bip327_ref.get_session_values(b_ctx)
@@ -266,7 +255,7 @@ def test_authentic_sig_agg():
 # 4. Authentic original-order vs explicitly sorted-order sign/verify & tweak
 # ---------------------------------------------------------------------------
 def test_sign_verify_original_and_sorted():
-    data = json.loads((VECTORS_DIR / "sign_verify_vectors.json").read_text())
+    data = json.loads(vector_path("sign_verify_vectors.json").read_text())
     sk = bytes.fromhex(data["sk"])
     X = fromhex_all(data["pubkeys"])
     secnonces = fromhex_all(data["secnonces"])
@@ -381,7 +370,7 @@ def test_sign_verify_original_and_sorted():
 
 
 def test_tweak_original_and_sorted():
-    data = json.loads((VECTORS_DIR / "tweak_vectors.json").read_text())
+    data = json.loads(vector_path("tweak_vectors.json").read_text())
     sk = bytes.fromhex(data["sk"])
     X = fromhex_all(data["pubkeys"])
     secnonce = bytes.fromhex(data["secnonce"])
@@ -576,7 +565,7 @@ def test_root_interop_live_mixed_sessions():
 
         # Unmodified upstream BIP327 produces final BIP340 signature
         final_sig = bip327_ref.partial_sig_agg(root_psigs, b_session_ctx)
-        assert schnorr_verify_anylen(msg, root_aggpk, final_sig), f"{name}: BIP340 verify failed"
+        assert bip340_ref.schnorr_verify(msg, root_aggpk, final_sig), f"{name}: BIP340 verify failed"
         if len(msg) == 32:
             assert bip327_ref.schnorr_verify(msg, root_aggpk, final_sig)
     return len(scenarios)

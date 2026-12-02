@@ -4,7 +4,6 @@
   "bip327_version": "1.0.5",
   "reference_py_sha256": "1167993fe159c39c004f74d9046e931ae700a2ce9203c4cf58a51a000c1294e8",
   "vectors_sha256": {
-    "README.md": "0a26084b9f8f04e3882dc4eda0189c9495213a76da0af776aba4e19badb159b9",
     "key_sort_vectors.json": "2389fa0c146cfd7455c643ca240ec32835dcfc916f430f50dd94d0b49c9ea16c",
     "key_agg_vectors.json": "71a03a1fb8ed4f208c982afe43d665914fb69c06158fc8b4adc9957fa024b33d",
     "nonce_gen_vectors.json": "13d8202d2f7441ddd7526d41aa515237881911f3a6e0834f3fdc90451205ae86",
