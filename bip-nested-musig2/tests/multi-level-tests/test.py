@@ -373,9 +373,45 @@ def test_session_nonce_validation():
     assert ref.get_session_values(ctx, pk)[4] == ref.G
 
 
+def test_arbitrary_length_messages():
+    import hashlib
+    def det(label: str) -> bytes:
+        return hashlib.sha256(label.encode()).digest()
+    sk_a, sk_b, sk_c = det('c1-a'), det('c1-b'), det('c1-c')
+    pk_a, pk_b, pk_c = ref.individual_pk(sk_a), ref.individual_pk(sk_b), ref.individual_pk(sk_c)
+    keyagg_g = ref.key_agg(ref.key_sort([pk_a, pk_b]))
+    pk_g = ref.PlainPk(ref.cbytes(keyagg_g.Q))
+    root_keyagg = ref.key_agg(ref.key_sort([pk_g, pk_c]))
+    tweaks = [det('c1-tw')]
+    is_xonly = [True]
+    root_aggpk = ref.get_xonly_pk(ref.apply_tweaks(root_keyagg, tweaks, is_xonly))
+    for label, msg in [('empty', b''), ('38b', bytes(range(38))), ('256b', bytes(range(256)))]:
+        sec_a, pub_a = ref.nonce_gen_internal(det(f'rA-{label}'), sk_a, pk_a, root_aggpk, msg, None)
+        sec_b, pub_b = ref.nonce_gen_internal(det(f'rB-{label}'), sk_b, pk_b, root_aggpk, msg, None)
+        sec_c, pub_c = ref.nonce_gen_internal(det(f'rC-{label}'), sk_c, pk_c, root_aggpk, msg, None)
+        out_g = ref.nonce_agg([pub_a, pub_b])
+        ext_g = ref.nonce_agg_ext(out_g, keyagg_g.Q)
+        out_0 = ref.nonce_agg([ext_g, pub_c])
+        ctx_a = ref.SessionContext([out_0, out_g], [[pk_c], [pk_b]], tweaks, is_xonly, msg)
+        ctx_b = ref.SessionContext([out_0, out_g], [[pk_c], [pk_a]], tweaks, is_xonly, msg)
+        ctx_c = ref.SessionContext([out_0], [[pk_g]], tweaks, is_xonly, msg)
+        rx_a, psig_a = ref.sign(sec_a, sk_a, ctx_a)
+        rx_b, psig_b = ref.sign(sec_b, sk_b, ctx_b)
+        rx_c, psig_c = ref.sign(sec_c, sk_c, ctx_c)
+        assert rx_a == rx_b == rx_c
+        psig_g = ref.partial_sig_agg([psig_a, psig_b], rx_a)
+        assert ref.partial_sig_verify(psig_g, ext_g, pk_g, ref.SessionContext([out_0], [[pk_c]], tweaks, is_xonly, msg))
+        root_ctx = ref.SessionContext([], [], tweaks, is_xonly, msg)
+        s_root = ref.partial_sig_agg([psig_g, psig_c], rx_a, root_ctx, root_keyagg)
+        sig = rx_a + s_root
+        assert ref.schnorr_verify(msg, root_aggpk, sig), f'{label}: valid sig rejected'
+        assert not ref.schnorr_verify(msg + b'\x00', root_aggpk, sig), f'{label}: tampered msg accepted'
+
+
 if __name__ == '__main__':
     test_key_agg()
     test_nonce_agg()
     test_sign_verify()
     test_sig_agg()
     test_session_nonce_validation()
+    test_arbitrary_length_messages()
