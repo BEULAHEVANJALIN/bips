@@ -171,6 +171,8 @@ def cpoint_ext(x: bytes) -> Optional[Point]:
 
 # Return the plain public key corresponding to a given secret key
 def individual_pk(seckey: bytes) -> PlainPk:
+    if len(seckey) != 32:
+        raise ValueError('The secret key must be a 32-byte array.')
     d0 = int_from_bytes(seckey)
     if not (1 <= d0 <= n - 1):
         raise ValueError('The secret key must be an integer in the range 1..n-1.')
@@ -320,7 +322,10 @@ def nonce_agg(pubnonces: List[bytes]) -> bytes:
 def agg_nonce_coeff_hash(aggnonce: bytes, aggkey: Point) -> int:
     return int_from_bytes(tagged_hash('NestedMuSig/aggnoncecoef', aggnonce + xbytes(aggkey))) % n
 
-def nonce_agg_ext(nonce_internal: bytes, pk_internal: Point) -> bytes:
+def nonce_agg_ext(nonce_internal: bytes, pk_agg: PlainPk) -> bytes:
+    if len(pk_agg) != 33:
+        raise ValueError('The aggregate public key must be a 33-byte array.')
+    Q = cpoint(pk_agg)
     try:
         if len(nonce_internal) != 66:
             raise ValueError('The aggregate nonce must be a 66-byte array.')
@@ -329,7 +334,7 @@ def nonce_agg_ext(nonce_internal: bytes, pk_internal: Point) -> bytes:
     except ValueError:
         # Nonce aggregator sent invalid nonces
         raise InvalidContributionError(None, "aggnonce")
-    b = agg_nonce_coeff_hash(nonce_internal, pk_internal)
+    b = agg_nonce_coeff_hash(nonce_internal, Q)
     R_1 = R_1_
     R_2 = point_mul(R_2_, b)
     if is_infinite(R_1) or is_infinite(R_2):
@@ -360,6 +365,10 @@ def get_session_values(session_ctx: SessionContext, pk: PlainPk) -> Tuple[Point,
     depth = len(pk_tree)
     if depth == 0 or len(nonce_path) != depth:
         raise ValueError('Nonce and key paths must have the same nonzero length.')
+    if len(tweaks) != len(is_xonly):
+        raise ValueError('The `tweaks` and `is_xonly` arrays must have the same length.')
+    if len(pk) != 33:
+        raise ValueError('The public key must be a 33-byte array.')
     nonce_points = []
     for d, aggnonce in enumerate(nonce_path):
         try:
@@ -406,6 +415,10 @@ def get_session_values(session_ctx: SessionContext, pk: PlainPk) -> Tuple[Point,
     return (Q, gacc, tacc, b, R, e)
 
 def sign(secnonce: bytearray, sk: bytes, session_ctx: SessionContext) -> Tuple[bytes, bytes]:
+    if len(secnonce) != 97:
+        raise ValueError('The secret nonce must be a 97-byte array.')
+    if len(sk) != 32:
+        raise ValueError('The secret key must be a 32-byte array.')
     (Q, gacc, _, b, R, e) = get_session_values(session_ctx, individual_pk(sk))
     k_1_ = int_from_bytes(bytes(secnonce[0:32]))
     k_2_ = int_from_bytes(bytes(secnonce[32:64]))
@@ -440,15 +453,20 @@ def sign(secnonce: bytearray, sk: bytes, session_ctx: SessionContext) -> Tuple[b
     return xbytes(R), psig
 
 def partial_sig_verify(psig: bytes, pubnonce: bytes, pk: bytes, session_ctx: SessionContext) -> bool:
+    if len(psig) != 32 or len(pubnonce) != 66 or len(pk) != 33:
+        return False
     (Q, gacc, _, b, R, e) = get_session_values(session_ctx, PlainPk(pk))
     s = int_from_bytes(psig)
     if s >= n:
         return False
-    R_s1 = cpoint(pubnonce[0:33])
-    R_s2 = cpoint(pubnonce[33:66])
+    try:
+        R_s1 = cpoint(pubnonce[0:33])
+        R_s2 = cpoint(pubnonce[33:66])
+        P = cpoint(pk)
+    except ValueError:
+        return False
     Re_s_ = point_add(R_s1, point_mul(R_s2, b))
     Re_s = Re_s_ if has_even_y(R) else point_negate(Re_s_)
-    P = cpoint(pk)
     g = 1 if has_even_y(Q) else n - 1
     g_ = g * gacc % n
     return point_mul(G, s) == point_add(Re_s, point_mul(P, e * g_ % n))

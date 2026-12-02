@@ -33,7 +33,7 @@ def check_aggregation_errors(vectors, nonce_mode=False):
                     node.out_internal = ref.nonce_agg([child.out for child in node.children])
                     if not node.is_root:
                         operation = 'nonce_agg_ext'
-                        node.out = ref.nonce_agg_ext(node.out_internal, node.keyagg_ctx.Q)
+                        node.out = ref.nonce_agg_ext(node.out_internal, node.pk)
         except (ref.InvalidContributionError, ValueError) as error:
             expected = case['error']
             assert (operation, path) == (expected['operation'], expected['node']), f'{case["id"]}: wrong failure location'
@@ -119,7 +119,7 @@ def test_nonce_agg():
             node.pk = ref.PlainPk(ref.cbytes(node.keyagg_ctx.Q))
             node.out_internal = ref.nonce_agg([child.out for child in node.children])
             if not node.is_root:
-                node.out = ref.nonce_agg_ext(node.out_internal, node.keyagg_ctx.Q)
+                node.out = ref.nonce_agg_ext(node.out_internal, node.pk)
             expected = case['expected'][path]
             assert set(expected) == {'internal_nonce', 'external_nonce'}, f'{case_id}: {path}: incorrect nonce fields'
             for field, actual in [('internal_nonce', node.out_internal), ('external_nonce', node.out)]:
@@ -208,7 +208,7 @@ def test_sign_verify():
             node.pk = ref.PlainPk(ref.cbytes(node.keyagg_ctx.Q))
             node.out_internal = ref.nonce_agg([child.out for child in node.children])
             if not node.is_root:
-                node.out = ref.nonce_agg_ext(node.out_internal, node.keyagg_ctx.Q)
+                node.out = ref.nonce_agg_ext(node.out_internal, node.pk)
 
         msg_index = case['msg_index']
         assert 0 <= msg_index < len(vectors['msgs']), f'{case_id}: invalid message index'
@@ -260,7 +260,7 @@ def test_sig_agg():
                     node.pk = ref.PlainPk(ref.cbytes(node.keyagg_ctx.Q))
                     node.out_internal = ref.nonce_agg([child.out for child in node.children])
                     if not node.is_root:
-                        node.out = ref.nonce_agg_ext(node.out_internal, node.keyagg_ctx.Q)
+                        node.out = ref.nonce_agg_ext(node.out_internal, node.pk)
             tweaks = [bytes.fromhex(t) for t in case['tweaks']]
             msg = bytes.fromhex(vectors['msgs'][case['msg_index']])
             contexts = {'root': ref.SessionContext([], [], tweaks, case['is_xonly'], msg)}
@@ -362,7 +362,7 @@ def test_session_nonce_validation():
     # A zero binding factor must also be rejected by the extension API itself.
     with patch.object(ref, 'agg_nonce_coeff_hash', return_value=0):
         try:
-            ref.nonce_agg_ext(valid, ref.G)
+            ref.nonce_agg_ext(valid, pk)
         except ref.InvalidContributionError as error:
             assert (error.signer, error.contrib) == (None, 'aggnonce')
         else:
@@ -373,9 +373,69 @@ def test_session_nonce_validation():
     assert ref.get_session_values(ctx, pk)[4] == ref.G
 
 
+def test_input_length_validation():
+    import hashlib
+    def det(label: str) -> bytes:
+        return hashlib.sha256(label.encode()).digest()
+    sk = det('c4-sk')
+    pk = ref.individual_pk(sk)
+    msg = det('c4-msg')
+    sec, pub = ref.nonce_gen_internal(det('c4-r'), sk, pk, None, msg, None)
+    aggnonce = ref.nonce_agg([pub])
+    ctx = ref.SessionContext([aggnonce], [[]], [], [], msg)
+    _, psig = ref.sign(bytearray(sec), sk, ctx)
+    assert ref.partial_sig_verify(psig, pub, pk, ctx)
+
+    # Leading-zero 33-byte sk must be rejected by individual_pk and sign
+    for bad_sk in (b'\x00' + sk, sk[:-1]):
+        for fn in (lambda s=bad_sk: ref.individual_pk(s), lambda s=bad_sk: ref.sign(bytearray(sec), s, ctx)):
+            try:
+                fn()
+                raise AssertionError('Invalid sk length accepted')
+            except ValueError:
+                pass
+
+    # Wrong-length secnonce must be rejected by sign
+    for bad_sec in (bytearray(sec[:-1]), bytearray(sec + b'\x00')):
+        try:
+            ref.sign(bad_sec, sk, ctx)
+            raise AssertionError('Invalid secnonce length accepted')
+        except ValueError:
+            pass
+
+    # Wrong-length psig (including leading-zero 33-byte), pubnonce, or pk must return False in partial_sig_verify
+    assert ref.partial_sig_verify(b'\x00' + psig, pub, pk, ctx) is False
+    assert ref.partial_sig_verify(psig[:-1], pub, pk, ctx) is False
+    assert ref.partial_sig_verify(psig, pub[:-1], pk, ctx) is False
+    assert ref.partial_sig_verify(psig, pub + b'\x00', pk, ctx) is False
+    assert ref.partial_sig_verify(psig, pub, pk[1:], ctx) is False
+    assert ref.partial_sig_verify(psig, pub, pk + b'\x00', ctx) is False
+    # Invalid point encoding in pubnonce returns False
+    assert ref.partial_sig_verify(psig, b'\x04' + pub[1:], pk, ctx) is False
+
+    # Wrong-length pk in get_session_values and nonce_agg_ext must raise ValueError
+    for bad_pk in (pk[1:], pk + b'\x00'):
+        try:
+            ref.get_session_values(ctx, ref.PlainPk(bad_pk))
+            raise AssertionError('Invalid pk length accepted in get_session_values')
+        except ValueError:
+            pass
+        try:
+            ref.nonce_agg_ext(aggnonce, ref.PlainPk(bad_pk))
+            raise AssertionError('Invalid pk_agg length accepted in nonce_agg_ext')
+        except ValueError:
+            pass
+    try:
+        ref.nonce_agg_ext(aggnonce, ref.PlainPk(b'\x04' + pk[1:]))
+        raise AssertionError('Invalid compressed point accepted in nonce_agg_ext')
+    except ValueError:
+        pass
+
+
 if __name__ == '__main__':
     test_key_agg()
     test_nonce_agg()
     test_sign_verify()
     test_sig_agg()
     test_session_nonce_validation()
+    test_input_length_validation()
