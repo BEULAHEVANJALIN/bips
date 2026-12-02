@@ -327,11 +327,11 @@ Internal Algorithm ''GetSessionValues(session_ctx, pk)'':
 * Let ''b̌ = b<sub>0</sub>·b<sub>1</sub>·...·b<sub>Λ−1</sub> mod n''.
 * Let ''c = int(hash<sub>BIP0340/challenge</sub>(xbytes(R) || xbytes(Q) || m)) mod n''.
 * Let ''č = c·a<sub>0</sub>·a<sub>1</sub>·...·a<sub>Λ−1</sub> mod n''.
-* Return ''(Q, gacc, tacc, b̌, R, č)''.
+* Return ''(Q, gacc, tacc, b̌, R, c, č)''.
 
 For ''Λ = 1'', no intermediate nonce-binding coefficient is computed. The sole key-aggregation happens at level-''0'', whose output is the root aggregate public key at level''−1''. The root aggregate public key itself is not represented in ''cosigner_key_path''. For the same sorted level-''0'' public-key list, root tweak sequence, aggregate nonce, and message, the values ''Q'', ''gacc'', ''tacc'', ''b<sub>0</sub>'', ''R'', and ''c'' are the corresponding BIP327 session values. In this case, ''b̌ = b<sub>0</sub>'' and ''č = c·a<sub>0</sub>''.
 
-We retain both ''c'' and ''č'' because they serve different roles. Leaf partial signing and leaf partial-signature verification use ''č'', which includes every key-aggregation coefficient on the leaf's path. Final root-level tweak aggregation uses the ordinary challenge ''c'', because BIP327's root tweak contribution is proportional to ''c·gacc·tacc'' and is not multiplied by the recursive leaf key-aggregation coefficients.
+We retain both ''c'' and ''č'' because they serve different roles. Leaf partial signing and leaf partial-signature verification use ''č'', which includes every key-aggregation coefficient on the leaf's path. Final root-level tweak aggregation uses the ordinary challenge ''c'', because BIP327's root tweak contribution is ''c·g·tacc mod n'' (where ''g = 1'' if ''has_even_y(Q)'' and ''−1 mod n'' otherwise) and is not multiplied by the recursive leaf key-aggregation coefficients.
 
 ====Partial Signing====
 
