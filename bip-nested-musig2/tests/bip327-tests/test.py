@@ -318,25 +318,12 @@ def test_sig_agg_vectors() -> None:
         tweaks = [tweak[i] for i in test_case["tweak_indices"]]
         is_xonly = test_case["is_xonly"]
         psigs = [psig[i] for i in test_case["psig_indices"]]
-        b = test_case["b"]
         expected = bytes.fromhex(test_case["expected"])
 
-        agg_pk = key_agg(pubkeys)
-        session_ctx = SessionContext(None, None, tweaks, is_xonly, msg) # only tweak info is required
-        try:
-            R_1 = cpoint_ext(aggnonce[0:33])
-            R_2 = cpoint_ext(aggnonce[33:66])
-        except ValueError:
-            # Nonce aggregator sent invalid nonces
-            raise InvalidContributionError(None, "aggnonce")
-        R_ = point_add(R_1, point_mul(R_2, b))
-        R = R_ if not is_infinite(R_) else G
-        assert R is not None
-        x_r = xbytes(R)
-        s = partial_sig_agg(psigs, x_r, session_ctx, agg_pk)
-        sig = x_r + s
+        root_ctx = RootSessionContext(aggnonce, pubkeys, tweaks, is_xonly, msg)
+        sig = partial_sig_agg(psigs, root_ctx)
         assert sig == expected
-        aggpk = get_xonly_pk(apply_tweaks(agg_pk, tweaks, is_xonly))
+        aggpk = get_xonly_pk(apply_tweaks(key_agg(pubkeys), tweaks, is_xonly))
         assert schnorr_verify(msg, aggpk, sig)
 
     for test_case in error_test_cases:
@@ -349,20 +336,8 @@ def test_sig_agg_vectors() -> None:
         tweaks = [tweak[i] for i in test_case["tweak_indices"]] 
         is_xonly = test_case["is_xonly"]
         psigs = [psig[i] for i in test_case["psig_indices"]]
-        b = test_case["b"]
-
-        session_ctx = SessionContext(None, None, tweaks, is_xonly, msg)
-        agg_pk = key_agg(pubkeys)
-        try:
-            R_1 = cpoint_ext(aggnonce[0:33])
-            R_2 = cpoint_ext(aggnonce[33:66])
-        except ValueError:
-            # Nonce aggregator sent invalid nonces
-            raise InvalidContributionError(None, "aggnonce")
-        R_ = point_add(R_1, point_mul(R_2, b))
-        R = R_ if not is_infinite(R_) else G
-        assert R is not None
-        assert_raises(exception, lambda: partial_sig_agg(psigs, xbytes(R), session_ctx, agg_pk), except_fn)
+        root_ctx = RootSessionContext(aggnonce, pubkeys, tweaks, is_xonly, msg)
+        assert_raises(exception, lambda: partial_sig_agg(psigs, root_ctx), except_fn)
 
 if __name__ == '__main__':
     test_key_sort_vectors()

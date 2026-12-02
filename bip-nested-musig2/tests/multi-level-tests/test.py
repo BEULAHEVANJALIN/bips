@@ -272,7 +272,12 @@ def test_sig_agg():
                         ctx.pk_tree + [[sibling.pk for j, sibling in enumerate(node.children) if i != j]],
                         tweaks, case['is_xonly'], msg)
             first_leaf = next(path for path, node in nodes.items() if node.is_leaf())
-            rx = ref.xbytes(ref.get_session_values(contexts[first_leaf], nodes[first_leaf].pk)[4])
+            sv = ref.get_session_values(contexts[first_leaf], nodes[first_leaf].pk)
+            assert len(sv) == 7
+            root_pks = ref.key_sort([child.pk for child in nodes['root'].children])
+            root_session_ctx = ref.RootSessionContext(nodes['root'].out_internal, root_pks, tweaks, case['is_xonly'], msg)
+            # Ordinary challenge c in get_session_values must match root challenge c
+            assert sv[5] == ref.get_root_session_values(root_session_ctx)[5]
             psigs = {path: bytes.fromhex(vectors['psigs'][index]) for path, index in case['psig_indices'].items()}
             if group == 'error_test_cases':
                 error = case['error']
@@ -282,9 +287,9 @@ def test_sig_agg():
                 inputs = [psigs[p] for p in children]
                 try:
                     if node.is_root:
-                        ref.partial_sig_agg(inputs, rx, contexts[path], node.keyagg_ctx)
+                        ref.partial_sig_agg(inputs, root_session_ctx)
                     else:
-                        ref.partial_sig_agg(inputs, rx)
+                        ref.partial_sig_agg_intermediate(inputs)
                 except ref.InvalidContributionError as actual:
                     assert error['type'] == 'invalid_contribution'
                     assert (actual.signer, actual.contrib) == (error['signer'], error['contrib']), case['id']
@@ -307,15 +312,15 @@ def test_sig_agg():
                     node.out_ = psigs[path]
                     continue
                 inputs = [child.out_ for child in node.children]
-                node.out_ = ref.partial_sig_agg(inputs, rx, contexts[path], node.keyagg_ctx) if node.is_root else ref.partial_sig_agg(inputs, rx)
+                node.out_ = ref.partial_sig_agg(inputs, root_session_ctx) if node.is_root else ref.partial_sig_agg_intermediate(inputs)
                 if group == 'valid_test_cases':
-                    actual = rx + node.out_ if node.is_root else node.out_
+                    actual = node.out_
                     assert actual == bytes.fromhex(case['expected'][path]), f'{case["id"]}: {path}: incorrect aggregation'
                     if not node.is_root:
                         assert node.out_ == psigs[path], f'{case["id"]}: {path}: inconsistent pooled subgroup signature'
             root = nodes['root']
             key = ref.get_xonly_pk(ref.apply_tweaks(root.keyagg_ctx, tweaks, case['is_xonly']))
-            valid = ref.schnorr_verify(msg, key, rx + root.out_)
+            valid = ref.schnorr_verify(msg, key, root.out_)
             if group == 'valid_test_cases':
                 assert valid is True, f'{case["id"]}: valid aggregate signature failed BIP340 verification'
             else:

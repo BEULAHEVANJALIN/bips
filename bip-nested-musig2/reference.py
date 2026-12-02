@@ -344,6 +344,13 @@ SessionContext = NamedTuple('SessionContext', [('nonce_path', List[bytes]),
                                                ('is_xonly', List[bool]),
                                                ('msg', bytes)])
 
+# BIP327 SessionContext used unchanged for root-level PartialSigAgg
+RootSessionContext = NamedTuple('RootSessionContext', [('aggnonce', bytes),
+                                                       ('pubkeys', List[PlainPk]),
+                                                       ('tweaks', List[bytes]),
+                                                       ('is_xonly', List[bool]),
+                                                       ('msg', bytes)])
+
 def apply_tweaks(keyagg_ctx: KeyAggContext, tweaks: List[bytes], is_xonly: List[bool]) -> KeyAggContext:
     if len(tweaks) != len(is_xonly):
         raise ValueError('The `tweaks` and `is_xonly` arrays must have the same length.')
@@ -355,7 +362,7 @@ def apply_tweaks(keyagg_ctx: KeyAggContext, tweaks: List[bytes], is_xonly: List[
 def print_tree_path(pk_level: List[PlainPk]):
         print(f"Nodes at level: {[pk.hex().upper() for pk in pk_level]}")
 
-def get_session_values(session_ctx: SessionContext, pk: PlainPk) -> Tuple[Point, int, int, int, Point, int]:
+def get_session_values(session_ctx: SessionContext, pk: PlainPk) -> Tuple[Point, int, int, int, Point, int, int]:
     (nonce_path, pk_tree, tweaks, is_xonly, msg) = session_ctx
     depth = len(pk_tree)
     if depth == 0 or len(nonce_path) != depth:
@@ -400,13 +407,14 @@ def get_session_values(session_ctx: SessionContext, pk: PlainPk) -> Tuple[Point,
 
     for b_ in b_path:
         b = (b * b_) % n
-    e = int_from_bytes(tagged_hash('BIP0340/challenge', xbytes(R) + xbytes(Q) + msg)) % n
+    c = int_from_bytes(tagged_hash('BIP0340/challenge', xbytes(R) + xbytes(Q) + msg)) % n
+    c_check = c
     for a_ in a_path:
-        e = (e * a_) % n
-    return (Q, gacc, tacc, b, R, e)
+        c_check = (c_check * a_) % n
+    return (Q, gacc, tacc, b, R, c, c_check)
 
 def sign(secnonce: bytearray, sk: bytes, session_ctx: SessionContext) -> Tuple[bytes, bytes]:
-    (Q, gacc, _, b, R, e) = get_session_values(session_ctx, individual_pk(sk))
+    (Q, gacc, _, b, R, _, e) = get_session_values(session_ctx, individual_pk(sk))
     k_1_ = int_from_bytes(bytes(secnonce[0:32]))
     k_2_ = int_from_bytes(bytes(secnonce[32:64]))
     # Overwrite the secnonce argument with zeros such that subsequent calls of
@@ -440,7 +448,7 @@ def sign(secnonce: bytearray, sk: bytes, session_ctx: SessionContext) -> Tuple[b
     return xbytes(R), psig
 
 def partial_sig_verify(psig: bytes, pubnonce: bytes, pk: bytes, session_ctx: SessionContext) -> bool:
-    (Q, gacc, _, b, R, e) = get_session_values(session_ctx, PlainPk(pk))
+    (Q, gacc, _, b, R, _, e) = get_session_values(session_ctx, PlainPk(pk))
     s = int_from_bytes(psig)
     if s >= n:
         return False
@@ -453,8 +461,24 @@ def partial_sig_verify(psig: bytes, pubnonce: bytes, pk: bytes, session_ctx: Ses
     g_ = g * gacc % n
     return point_mul(G, s) == point_add(Re_s, point_mul(P, e * g_ % n))
 
-# root_keyagg_ctx is not None only when the root aggregator calls it
-def partial_sig_agg(psigs: List[bytes], x_R: bytes, session_ctx: SessionContext = None, root_keyagg_ctx: KeyAggContext = None) -> bytes:
+def get_root_session_values(session_ctx: RootSessionContext) -> Tuple[Point, int, int, int, Point, int]:
+    (aggnonce, pubkeys, tweaks, is_xonly, msg) = session_ctx
+    Q, gacc, tacc = apply_tweaks(key_agg(pubkeys), tweaks, is_xonly)
+    b = int_from_bytes(tagged_hash('MuSig/noncecoef', aggnonce + xbytes(Q) + msg)) % n
+    try:
+        if len(aggnonce) != 66:
+            raise ValueError('The aggregate nonce must be a 66-byte array.')
+        R_1 = cpoint_ext(aggnonce[0:33])
+        R_2 = cpoint_ext(aggnonce[33:66])
+    except ValueError:
+        raise InvalidContributionError(None, "aggnonce")
+    R_ = point_add(R_1, point_mul(R_2, b))
+    R = R_ if not is_infinite(R_) else G
+    assert R is not None
+    c = int_from_bytes(tagged_hash('BIP0340/challenge', xbytes(R) + xbytes(Q) + msg)) % n
+    return (Q, gacc, tacc, b, R, c)
+
+def partial_sig_agg_intermediate(psigs: List[bytes]) -> bytes:
     s = 0
     u = len(psigs)
     for i in range(u):
@@ -464,10 +488,19 @@ def partial_sig_agg(psigs: List[bytes], x_R: bytes, session_ctx: SessionContext 
         if s_i >= n:
             raise InvalidContributionError(i, "psig")
         s = (s + s_i) % n
-    if root_keyagg_ctx is not None and session_ctx is not None:
-        _, _, tweaks, is_xonly, _ = session_ctx
-        Q, _, tacc = apply_tweaks(root_keyagg_ctx, tweaks, is_xonly)
-        g = 1 if has_even_y(Q) else n - 1
-        e = int_from_bytes(tagged_hash('BIP0340/challenge', x_R + xbytes(Q) + session_ctx.msg)) % n
-        s = (s + e * g * tacc) % n
     return bytes_from_int(s)
+
+def partial_sig_agg(psigs: List[bytes], session_ctx: RootSessionContext) -> bytes:
+    (Q, _, tacc, _, R, c) = get_root_session_values(session_ctx)
+    s = 0
+    u = len(psigs)
+    for i in range(u):
+        if len(psigs[i]) != 32:
+            raise InvalidContributionError(i, "psig")
+        s_i = int_from_bytes(psigs[i])
+        if s_i >= n:
+            raise InvalidContributionError(i, "psig")
+        s = (s + s_i) % n
+    g = 1 if has_even_y(Q) else n - 1
+    s = (s + c * g * tacc) % n
+    return xbytes(R) + bytes_from_int(s)
