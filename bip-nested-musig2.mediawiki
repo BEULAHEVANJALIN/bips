@@ -8,6 +8,7 @@
   License: BSD-3-Clause
   Discussion: 2026-11-19: https://groups.google.com/g/bitcoindev/c/eSgxP8NmEnA/m/oSxrtE9jAQAJ
   Requires: 327, 340
+  Version: 0.1.0
 </pre>
 
 __TOC__
@@ -16,9 +17,9 @@ __TOC__
 
 ===Abstract===
 
-This document specifies NestedMuSig2, a recursive variant of [https://github.com/bitcoin/bips/blob/master/bip-0327.mediawiki BIP327] MuSig2 based on the construction introduced by [[https://eprint.iacr.org/2026/223|Nested MuSig2]]. NestedMuSig2 permits a participant at a MuSig2 aggregation node to be represented by the aggregate public key of another MuSig2 signing group, thereby forming a tree of nested signing groups.
+This document specifies NestedMuSig2, a recursive variant of [https://github.com/bitcoin/bips/blob/61a775497f821b5e985c132c3d5a01f9272d9d60/bip-0327.mediawiki BIP327] MuSig2 based on the construction introduced by [[https://eprint.iacr.org/2026/223|Nested MuSig2]]. NestedMuSig2 permits a participant at a MuSig2 aggregation node to be represented by the aggregate public key of another MuSig2 signing group, thereby forming a tree of nested signing groups.
 
-The leaf signers in the tree cooperate to produce a single [https://github.com/bitcoin/bips/blob/master/bip-0340.mediawiki BIP340]-compatible Schnorr signature under the root aggregate public key. The final signature uses the ordinary 64-byte BIP340 signature encoding and is verified using the ordinary 32-byte BIP340 x-only public-key encoding. Verification requires no knowledge of the internal nesting structure or the leaf signer set.
+The leaf signers in the tree cooperate to produce a single [https://github.com/bitcoin/bips/blob/61a775497f821b5e985c132c3d5a01f9272d9d60/bip-0340.mediawiki BIP340]-compatible Schnorr signature under the root aggregate public key. The final signature uses the ordinary 64-byte BIP340 signature encoding and is verified using the ordinary 32-byte BIP340 x-only public-key encoding. Verification requires no knowledge of the internal nesting structure or the leaf signer set.
 
 ===Copyright===
 
@@ -26,9 +27,9 @@ This document is licensed under the 3-clause BSD license.
 
 ===Motivation===
 
-[https://github.com/bitcoin/bips/blob/master/bip-0327.mediawiki BIP327] specifies MuSig2, an ''n''-of-''n'' multi-signature protocol that supports non-interactive public-key aggregation and allows multiple signers to cooperatively produce an ordinary [https://github.com/bitcoin/bips/blob/master/bip-0340.mediawiki BIP340] Schnorr signature under the resulting aggregate public key. MuSig2 signing consists of two communication rounds; signers first provide public nonces and subsequently provide partial signatures.
+[https://github.com/bitcoin/bips/blob/61a775497f821b5e985c132c3d5a01f9272d9d60/bip-0327.mediawiki BIP327] specifies MuSig2, an ''n''-of-''n'' multi-signature protocol that supports non-interactive public-key aggregation and allows multiple signers to cooperatively produce an ordinary [https://github.com/bitcoin/bips/blob/61a775497f821b5e985c132c3d5a01f9272d9d60/bip-0340.mediawiki BIP340] Schnorr signature under the resulting aggregate public key. MuSig2 signing consists of two communication rounds; signers first provide public nonces and subsequently provide partial signatures.
 
-[https://github.com/bitcoin/bips/blob/master/bip-0327.mediawiki BIP327] treats the participant public keys as a single, flat key-aggregation set. In some protocols, however, a logical participant may itself be represented by a MuSig2 signing group. Replacing such a group by all of its individual participant keys at the outer aggregation level removes the distinction between the subgroup and the outer signing group. In particular, the subgroup's participant keys become part of the outer key-aggregation set and the outer signing protocol must coordinate with the individual leaf signers rather than with a single aggregate public key representing the subgroup.
+[https://github.com/bitcoin/bips/blob/61a775497f821b5e985c132c3d5a01f9272d9d60/bip-0327.mediawiki BIP327] treats the participant public keys as a single, flat key-aggregation set. In some protocols, however, a logical participant may itself be represented by a MuSig2 signing group. Replacing such a group by all of its individual participant keys at the outer aggregation level removes the distinction between the subgroup and the outer signing group. In particular, the subgroup's participant keys become part of the outer key-aggregation set and the outer signing protocol must coordinate with the individual leaf signers rather than with a single aggregate public key representing the subgroup.
 
 NestedMuSig2 provides recursive composition by allowing a participant public key at one aggregation node to be the child of a Musig2 aggregation node. Repeating this construction forms a tree of signing groups whose root is represented by a single aggregate public key. 
 
@@ -81,7 +82,9 @@ A failed check identifies an invalid contribution for that session. If the parti
 
 ==Specification==
 
-This specification builds directly on [https://github.com/bitcoin/bips/blob/master/bip-0327.mediawiki BIP327]. Unless explicitly stated otherwise, the notation, secp256k1 constants, point operations, serialization functions, and tagged-hash construction defined in BIP327 apply to this specification. In particular, this specification uses the BIP327 functions ''int(x)'', ''bytes(k, x)'', ''xbytes'', ''cbytes'', ''cbytes_ext'', ''cpoint'', ''cpoint_ext'', and ''has_even_y'', and the tagged hash construction ''hash<sub>tag</sub>(x)''.
+This specification normatively depends on [https://github.com/bitcoin/bips/blob/61a775497f821b5e985c132c3d5a01f9272d9d60/bip-0327.mediawiki BIP327 version 1.0.5] (pinned at upstream commit <code>61a775497f821b5e985c132c3d5a01f9272d9d60</code>) and [https://github.com/bitcoin/bips/blob/61a775497f821b5e985c132c3d5a01f9272d9d60/bip-0340.mediawiki BIP340] (pinned at the same commit). Unless explicitly stated otherwise, the notation, secp256k1 constants, point operations, serialization functions, failure conditions, blame rules, and tagged-hash construction defined in BIP327 v1.0.5 apply to this specification. In particular, this specification uses the BIP327 v1.0.5 functions ''int(x)'', ''bytes(k, x)'', ''xbytes'', ''cbytes'', ''cbytes_ext'', ''cpoint'', ''cpoint_ext'', ''has_even_y'', ''is_infinite'', and ''lift_x'', and the BIP340/BIP327 tagged hash construction ''hash<sub>tag</sub>(x)''.
+
+Per BIP327's semantic versioning policy, PATCH updates within the <code>1.0.x</code> series (such as v1.0.4 to v1.0.5, which added test vectors without altering algorithms, serialization rules, failure conditions, or tagged hashes) do not change protocol outputs. Future BIP327 MINOR or MAJOR versions MUST NOT be assumed compatible with this specification without explicit cryptographic review and a corresponding version update to this BIP.
 
 The following BIP327 algorithms are used unchanged:
 * ''IndividualPubkey''
@@ -93,10 +96,11 @@ The following BIP327 algorithms are used unchanged:
 * ''ApplyTweak''
 * ''NonceGen''
 * ''NonceAgg''
+* ''PartialSigAgg'' (invoked unchanged at the root aggregation node over a BIP327 root Session Context, including BIP327's internal ''GetSessionValues'')
 
-All input requirements, failure conditions, serialization rules, and blame requirements for those algorithms apply whenever this specification invokes them.
+All input requirements, failure conditions, serialization rules, tagged hashes (<code>KeyAgg list</code>, <code>KeyAgg coefficient</code>, <code>MuSig/aux</code>, <code>MuSig/nonce</code>, <code>MuSig/noncecoef</code>, and <code>BIP0340/challenge</code>), and blame requirements defined in BIP327 v1.0.5 apply whenever this specification invokes those algorithms.
 
-The [https://github.com/bitcoin/bips/blob/master/bip-0327.mediawiki#session-context BIP327 Session Context] and the algorithms ''GetSessionValues'', ''GetSessionKeyAggCoeff'', ''Sign'', ''PartialSigVerify'', ''PartialSigVerifyInternal'', and ''PartialSigAgg'' are replaced by the nested versions specified below. This specification additionally defines ''NonceAggExt'' for converting the internal aggregate nonce of a nested group into the first-round nonce contribution by which that group is represented at its parent aggregation node. This specification reuses only the BIP327 algorithms explicitly identified above. This specification does not specify other BIP327 signing algorithms, including DeterministicSign, for NestedMuSig2 sessions.
+The [https://github.com/bitcoin/bips/blob/61a775497f821b5e985c132c3d5a01f9272d9d60/bip-0327.mediawiki#session-context BIP327 Session Context] and the algorithms ''GetSessionValues'', ''GetSessionKeyAggCoeff'', ''Sign'', ''PartialSigVerify'', ''PartialSigVerifyInternal'', and ''PartialSigAgg'' are replaced by the nested versions specified below. This specification additionally defines ''NonceAggExt'' for converting the internal aggregate nonce of a nested group into the first-round nonce contribution by which that group is represented at its parent aggregation node. This specification reuses only the BIP327 algorithms explicitly identified above. This specification does not specify other BIP327 signing algorithms, including DeterministicSign, for NestedMuSig2 sessions.
 
 As in BIP327, an algorithm instruction to ''fail'' means the algorithm terminates without producing its normal output. An instruction to ''fail and blame'' a party additionally identifies the party whose invalid protocol contribution caused the failure. This specification does not require a particular API error type or serialization for such failures.
 
@@ -479,7 +483,7 @@ BIP327 ''KeyAgg'' is order-dependent and provides ''KeySort'' for applications t
 
 The Nested MuSig2 construction distinguishes intermediate nonce binding from root nonce binding. Intermediate aggregation uses a message-independent binding factor, while the root binding factor additionally commits to the message.
 
-The nonce-first input order and 32-byte X-only aggregate-key encoding in ''AggNonceCoeffHash'' follow BIP327's [https://github.com/bitcoin/bips/blob/master/bip-0327.mediawiki#session-context GetSessionValues] computation, ''hash<sub>MuSig/noncecoef</sub>(aggnonce || xbytes(Q) || m)'', also used by [https://github.com/bitcoin/bips/blob/master/bip-0327/reference.py the BIP327 reference implementation]. The intermediate computation uses its own tag and omits the message. BIP327 defines the root computation; using this encoding for intermediate binding is a choice of this specification.
+The nonce-first input order and 32-byte X-only aggregate-key encoding in ''AggNonceCoeffHash'' follow BIP327's [https://github.com/bitcoin/bips/blob/61a775497f821b5e985c132c3d5a01f9272d9d60/bip-0327.mediawiki#session-context GetSessionValues] computation, ''hash<sub>MuSig/noncecoef</sub>(aggnonce || xbytes(Q) || m)'', also used by [https://github.com/bitcoin/bips/blob/61a775497f821b5e985c132c3d5a01f9272d9d60/bip-0327/reference.py the BIP327 reference implementation]. The intermediate computation uses its own tag and omits the message. BIP327 defines the root computation; using this encoding for intermediate binding is a choice of this specification.
 
 This specification instantiates these roles with separate tagged hashes:
 * <code>NestedMuSig/aggnoncecoef</code> for intermediate binding; and
@@ -579,7 +583,9 @@ Like BIP327, NestedMuSig2 produces BIP340 Schnorr signatures and does not produc
 
 ===Version and Protocol Negotiation===
 
-The internal NestedMuSig2 signing protocol is not interchangeable with an ordinary BIP327 session of the same participant keys when ''Λ > 1''. In particular, the intermediate tagged hash <code>NestedMuSig/aggnoncecoef</code>, external nonce transformation, path-dependent coefficients, and intermediate partial-signature aggregation are specific to this specification. Applications that exchange NestedMuSig2 protocol messages SHOULD therefore have an unambiguous way to determine that all parties responsible for nested processing are using the same version of this specification. This BIP does not mandate a particular transport-level negotiation mechanism.
+The internal NestedMuSig2 signing protocol is not interchangeable with an ordinary BIP327 session of the same participant keys when ''Λ > 1''. In particular, the intermediate tagged hash <code>NestedMuSig/aggnoncecoef</code>, external nonce transformation, path-dependent coefficients, and intermediate partial-signature aggregation are specific to this specification. Applications that exchange NestedMuSig2 protocol messages SHOULD therefore have an unambiguous way to determine that all parties responsible for nested processing are using the same version of this specification and a compatible BIP327 v1.0.x dependency. Upgrading an implementation's underlying BIP327 dependency across incompatible revisions could change key aggregation or signing behavior and render previously created aggregate keys unspendable; deployments SHOULD pin BIP327 v1.0.5 semantics and verify conformance against unmodified BIP327 v1.0.5 test vectors across upgrades. This BIP does not mandate a particular transport-level negotiation mechanism.
+
+Because this specification mandates ''KeySort'' at every aggregation node, an existing BIP327 deployment whose root participant keys are aggregated in a non-sorted order cannot replace a participant with a NestedMuSig2 subgroup without changing the root aggregate public key. Conversely, when the root public-key list is sorted with ''KeySort'' (as mandated by BIP390 <code>musig()</code>), a direct root-level participant running an unmodified BIP327 v1.0.5 implementation interoperates directly with nested subgroups, because each subgroup presents an ordinary 33-byte plain public key, 66-byte external nonce, and 32-byte partial signature.
 
 ===Nonce Generation===
 
@@ -872,8 +878,14 @@ Final verification requires only:
 
 The final verifier does not require knowledge of the signer tree, intermediate aggregate keys, nonce path, partial signatures, or any other NestedMuSig2 state.
 
+==Changelog==
+
+This specification follows semantic versioning (<code>MAJOR.MINOR.PATCH</code>) in the same manner as BIP327. Incompatible changes to algorithms, encodings, or normative dependency semantics increment the <code>MAJOR</code> version (or <code>MINOR</code> while <code>MAJOR = 0</code>).
+
+* '''0.1.0''': Initial draft specification pinned to BIP327 v1.0.5 (commit <code>61a775497f821b5e985c132c3d5a01f9272d9d60</code>).
+
 ==Footnotes==
 
-# <span id="note-nested-security"></span>Nadav Kohen, [https://eprint.iacr.org/2026/223.pdf Nested MuSig2], Section 5.2, Theorem 2; proof in Appendix C. The theorem establishes existential unforgeability under chosen-message attacks (EUF-CMA) with two nonces for a bounded maximum nesting depth ''D''. AGM+ROM is also used for BIP327's two-nonce variant; see [https://github.com/bitcoin/bips/blob/master/bip-0327.mediawiki#choosing-the-size-of-the-nonce BIP327, "Choosing the Size of the Nonce"]. These models idealize hash functions and restrict adversaries to supplying algebraic representations of their output group elements. The result is conditional on those models and the AOMDL assumption; it does not replace review of the concrete instantiation or implementation. [[#cite-nested-security|↑]]
+# <span id="note-nested-security"></span>Nadav Kohen, [https://eprint.iacr.org/2026/223.pdf Nested MuSig2], Section 5.2, Theorem 2; proof in Appendix C. The theorem establishes existential unforgeability under chosen-message attacks (EUF-CMA) with two nonces for a bounded maximum nesting depth ''D''. AGM+ROM is also used for BIP327's two-nonce variant; see [https://github.com/bitcoin/bips/blob/61a775497f821b5e985c132c3d5a01f9272d9d60/bip-0327.mediawiki#choosing-the-size-of-the-nonce BIP327, "Choosing the Size of the Nonce"]. These models idealize hash functions and restrict adversaries to supplying algebraic representations of their output group elements. The result is conditional on those models and the AOMDL assumption; it does not replace review of the concrete instantiation or implementation. [[#cite-nested-security|↑]]
 # <span id="note-nested-depth"></span>Nadav Kohen, [https://eprint.iacr.org/2026/223.pdf Nested MuSig2], Section 4, "Security Degradation in the Nesting Depth" and Table 2, and the opening of Section 5. The paper describes most motivating applications as having ''D &le; 2'' and declines to state concrete bit-security figures because the bounds are loose; the preferred 2-to-4 range above is this BIP's application guidance. Theorem 1's ROM-only construction requires ''ν = 2<sup>D+1</sup>'' nonces (eight at depth 2) and has doubly exponential depth dependence. Appendix D, Theorem 4 gives MerkleNestedMuSig2 quartic depth dependence under AGM+ROM, but changes the signing messages. [[#cite-nested-depth|↑]]
 
