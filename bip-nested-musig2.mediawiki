@@ -96,7 +96,7 @@ The following BIP327 algorithms are used unchanged:
 
 All input requirements, failure conditions, serialization rules, and blame requirements for those algorithms apply whenever this specification invokes them.
 
-The [https://github.com/bitcoin/bips/blob/master/bip-0327.mediawiki#session-context BIP327 Session Context] and the algorithms ''GetSessionValues'', ''GetSessionKeyAggCoeff'', ''Sign'', ''PartialSigVerify'', ''PartialSigVerifyInternal'', and ''PartialSigAgg'' are replaced by the nested versions specified below. This specification additionally defines ''NonceAggExt'' for converting the internal aggregate nonce of a nested group into the first-round nonce contribution by which that group is represented at its parent aggregation node. This specification reuses only the BIP327 algorithms explicitly identified above. This specification does not specify other BIP327 signing algorithms, including DeterministicSign, for NestedMuSig2 sessions.
+The [https://github.com/bitcoin/bips/blob/master/bip-0327.mediawiki#session-context BIP327 Session Context] and the algorithms ''GetSessionValues'', ''Sign'', ''PartialSigVerify'', and ''PartialSigAgg'' are replaced by the nested versions specified below (BIP327's internal helpers ''GetSessionKeyAggCoeff'' and ''PartialSigVerifyInternal'' are not defined separately in this specification; their roles are performed by ''GetSessionValues'' and ''PartialSigVerify'' respectively). This specification additionally defines ''NonceAggExt'' for converting the internal aggregate nonce of a nested group into the first-round nonce contribution by which that group is represented at its parent aggregation node. This specification reuses only the BIP327 algorithms explicitly identified above. This specification does not specify other BIP327 signing algorithms, including DeterministicSign, for NestedMuSig2 sessions.
 
 As in BIP327, an algorithm instruction to ''fail'' means the algorithm terminates without producing its normal output. An instruction to ''fail and blame'' a party additionally identifies the party whose invalid protocol contribution caused the failure. This specification does not require a particular API error type or serialization for such failures.
 
@@ -357,7 +357,7 @@ Algorithm ''Sign(secnonce, sk, session_ctx)'':
 * Let ''s = k<sub>1</sub> + b̌·k<sub>2</sub> + č·d mod n''.
 * Let ''psig = bytes(32, s)''.
 * Let ''pubnonce = cbytes(k'<sub>1</sub>⋅G) || cbytes(k'<sub>2</sub>⋅G)''.
-* Run ''PartialSigVerifyInternal(psig, pubnonce, pk, session_ctx)''. If it fails, fail.
+* Run ''PartialSigVerify(psig, pubnonce, pk, session_ctx)''. If it fails, fail.
 * Return the 32-byte partial signature ''psig''.
 
 The second-round contribution of a leaf signer is only ''psig''. The effective root aggregate nonce ''R'' is public and is deterministically reconstructed from the Session Context by signers, partial-signature verifiers, and the root aggregator. The internal partial-signature verification step is part of the signing algorithm. It detects inconsistent session state or an incorrect local signing computation before releasing a partial signature.
