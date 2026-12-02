@@ -178,7 +178,8 @@ def test_sign_verify_vectors() -> None:
         # Reusing the secnonce, as we do here for testing purposes, can leak the
         # secret key.
         secnonce_tmp = bytearray(secnonces[0])
-        _, psig = sign(secnonce_tmp, sk, session_ctx)
+        psig = sign(secnonce_tmp, sk, session_ctx)
+        assert isinstance(psig, bytes) and len(psig) == 32
         assert psig == expected
         assert partial_sig_verify(psig, pubnonces[signer_index], pubkeys[signer_index], session_ctx)
 
@@ -272,7 +273,8 @@ def test_tweak_vectors() -> None:
         # WARNING: An actual implementation should _not_ copy the secnonce.
         # Reusing the secnonce, as we do here for testing purposes, can leak the
         # secret key.
-        _, psig = sign(secnonce_tmp, sk, session_ctx)
+        psig = sign(secnonce_tmp, sk, session_ctx)
+        assert isinstance(psig, bytes) and len(psig) == 32
         assert psig == expected
         assert partial_sig_verify(expected, pubnonces[signer_index], pubkeys[signer_index], session_ctx)
 

@@ -36,9 +36,10 @@ def round1(node: Node, aggpk: XonlyPk = None, msg: bytes = None, extra_in = None
 
 def round2(node: Node, session_ctx: SessionContext, rand:bytes = None):
     if node.is_leaf():
-        final_nonce, psig = sign(node.state, node.sk, session_ctx)
+        psig = sign(node.state, node.sk, session_ctx)
+        assert isinstance(psig, bytes) and len(psig) == 32
         node.out_ = psig
-        node.state_ = final_nonce
+        node.state_ = xbytes(get_session_values(session_ctx, node.pk)[4])
     else:
         nonce_path, pk_tree, tweaks, is_xonly, msg = session_ctx
         for child_index, w in enumerate(node.children):
