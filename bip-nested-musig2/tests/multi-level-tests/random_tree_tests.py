@@ -78,4 +78,6 @@ def gen_tree(num_nodes: int) -> Node:
 for epoch in range(EPOCHS):
     num_nodes = random.randint(MIN_NODES, MAX_NODES)
     root = gen_tree(num_nodes)
-    simulate_sign_test(root)
+    # Exercise both specification-compliant NonceGen modes: final tweaked
+    # root aggpk and omitted aggpk (when tweaks are not yet determined).
+    simulate_sign_test(root, pass_tweaked_aggpk=(epoch % 2 == 0))
