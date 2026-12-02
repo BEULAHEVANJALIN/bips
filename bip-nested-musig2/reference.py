@@ -406,26 +406,30 @@ def get_session_values(session_ctx: SessionContext, pk: PlainPk) -> Tuple[Point,
     return (Q, gacc, tacc, b, R, e)
 
 def sign(secnonce: bytearray, sk: bytes, session_ctx: SessionContext) -> Tuple[bytes, bytes]:
-    (Q, gacc, _, b, R, e) = get_session_values(session_ctx, individual_pk(sk))
+    if not isinstance(secnonce, bytearray) or len(secnonce) != 97:
+        raise ValueError('The secret nonce must be a 97-byte bytearray.')
     k_1_ = int_from_bytes(bytes(secnonce[0:32]))
     k_2_ = int_from_bytes(bytes(secnonce[32:64]))
-    # Overwrite the secnonce argument with zeros such that subsequent calls of
-    # sign with the same secnonce raise a ValueError.
+    secnonce_pk = bytes(secnonce[64:97])
+    # Overwrite the secnonce argument with zeros before any remaining
+    # operation that can fail, such that subsequent calls of sign with the
+    # same secnonce raise a ValueError even after a failed signing attempt.
     secnonce[:64] = bytearray(b'\x00'*64)
     if not 0 < k_1_ < n:
         raise ValueError('first secnonce value is out of range.')
     if not 0 < k_2_ < n:
         raise ValueError('second secnonce value is out of range.')
-    k_1 = k_1_ if has_even_y(R) else n - k_1_
-    k_2 = k_2_ if has_even_y(R) else n - k_2_
     d_ = int_from_bytes(sk)
     if not 0 < d_ < n:
         raise ValueError('secret key value is out of range.')
     P = point_mul(G, d_)
     assert P is not None
-    pk = cbytes(P)
-    if not pk == secnonce[64:97]:
+    pk = PlainPk(cbytes(P))
+    if not pk == secnonce_pk:
         raise ValueError('Public key does not match nonce_gen argument')
+    (Q, gacc, _, b, R, e) = get_session_values(session_ctx, pk)
+    k_1 = k_1_ if has_even_y(R) else n - k_1_
+    k_2 = k_2_ if has_even_y(R) else n - k_2_
     g = 1 if has_even_y(Q) else n - 1
     d = g * gacc * d_ % n
     s = (k_1 + b * k_2 + e * d) % n
