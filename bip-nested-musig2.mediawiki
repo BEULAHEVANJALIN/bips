@@ -39,20 +39,26 @@ NestedMuSig2 remains an ''n''-of-''n'' construction at each MuSig2 aggregation n
 
 Nested signing retains MuSig2's nonce-contribution and partial-signature stages, while contributions are recursively processed through the aggregation tree. This specification defines the additional key, nonce, session, signing, partial-signature verification, and signature-aggregation rules required to perform that recursive composition while producing a BIP340-compatible final signature.
 
+===Requirements Language===
+
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 ([https://www.rfc-editor.org/rfc/rfc2119 RFC2119], [https://www.rfc-editor.org/rfc/rfc8174 RFC8174]) when, and only when, they appear in all capitals, as shown here.
+
 ==Overview==
 
 NestedMuSig2 arranges signers in a tree. The leaves hold individual signing keys, and each group combines its participants' contributions before passing a single contribution to its parent. The root produces the final signature. Every participant in each group is required to sign.
 
 ===Optionality of Features===
 
-As in BIP327, implementations may omit features that their applications do not need. Optional features include:
+As in BIP327, implementations MAY omit features that their applications do not need. Optional features include:
 * Applying plain tweaks after X-only tweaks at the root.
-* Applying root aggregate-key tweaks at all.
+* Supporting aggregate-key tweaking at the root.
 * Supporting messages whose length is not exactly 32 bytes.
-* Identifying a disruptive participant after an abort; aborting when an algorithm requires it remains mandatory.
+* Identifying a disruptive participant after an abort.
 * Supporting duplicate participant public keys within an aggregation node, including keys representing nested groups.
 
-Implementations must reject unsupported inputs rather than silently ignore them. For example, an implementation restricted to 32-byte messages must fail when given a message of another length. Tests for unsupported features may expect rejection or be skipped where appropriate.
+Implementations MUST abort when required by the specified algorithms, even if identification of the disruptive participant is not supported.
+
+Implementations MUST reject inputs that use unsupported features rather than silently ignore them. For example, an implementation restricted to 32-byte messages MUST reject messages of any other length. Tests for unsupported features MAY expect rejection or be skipped where appropriate.
 
 ===Public Key Aggregation===
 
@@ -60,7 +66,7 @@ Key aggregation proceeds from the leaves toward the root. Each group sorts its p
 
 ===Tweaking the Aggregate Key===
 
-The root aggregate key can optionally be tweaked using BIP327 ''ApplyTweak'', for example for BIP32 derivation or a Taproot output. Aggregate-key tweaks apply only at the root; intermediate group keys remain untweaked. All signers use the same ordered tweaks and tweak modes. The final signature is verified under the resulting root X-only public key.
+The root aggregate public key can be tweaked using BIP327 ''ApplyTweak'', for example for BIP32 derivation or a Taproot output. Aggregate-key tweaks MUST NOT be applied at non-root aggregation nodes. All signers in a signing session MUST use the same sequence of root tweaks and corresponding tweak modes. The final signature is verified under the resulting root X-only public key.
 
 ===General Signing Flow===
 
@@ -72,7 +78,7 @@ Before round 2, each signer obtains the message, root tweaks, cosigner public ke
 '''Round 2: Partial signing and aggregation.'''
 Each leaf signer runs ''Sign'' using its secret key, secret nonce, and [[#session-context|Session Context]]. Each non-root group combines its participants' partial signatures with ''PartialSigAggIntermediate'' and forwards one partial signature to its parent. The root uses ''PartialSigAgg'' to combine its participants' contributions and account for any root tweaks, producing the final BIP340 signature. Contributions can be checked with ''PartialSigVerify'', and the completed signature can be checked with ordinary BIP340 verification.
 
-A secret nonce must be used for only one signing attempt, even if that attempt fails.
+A secret nonce MUST NOT be used in more than one signing attempt, even if the first attempt fails.
 
 ===Identifying Disruptive Signers===
 
@@ -170,7 +176,7 @@ The final challenge is computed exactly using the BIP340 challenge hash and enco
 
 This specification uses the BIP327 algorithms ''IndividualPubkey'', ''KeySort'', ''KeyAgg'', ''KeyAggCoeff'', ''GetPlainPubkey'', ''GetXonlyPubkey'', and ''ApplyTweak'' as specified in BIP327. Their input requirements, failure conditions, and serialization rules apply whenever they are invoked below.
 
-The Nested MuSig2 paper defines recursive key aggregation over group elements. This specification instantiates that construction using BIP327 plain public keys and BIP327's optimized key-aggregation algorithm. As an interoperability convention, participant plain public keys are sorted with ''KeySort'' independently at each aggregation node before invoking ''KeyAgg''.
+The Nested MuSig2 paper defines recursive key aggregation over group elements. This specification instantiates that construction using BIP327 plain public keys and BIP327's optimized key-aggregation algorithm. To ensure interoperability, participant plain public keys MUST be sorted with ''KeySort'' independently at each aggregation node before invoking ''KeyAgg''.
 
 ====Nested Key Aggregation====
 
