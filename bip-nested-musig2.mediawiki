@@ -7,7 +7,7 @@
   Assigned: ?
   License: BSD-3-Clause
   Discussion: 2026-11-19: https://groups.google.com/g/bitcoindev/c/eSgxP8NmEnA/m/oSxrtE9jAQAJ
-  Version: 0.1.0
+  Version: 0.2.0
   Requires: 327, 340
 </pre>
 
@@ -38,10 +38,6 @@ The construction preserves the external BIP340 interface. The completed protocol
 NestedMuSig2 remains an ''n''-of-''n'' multi-signature scheme at each aggregation node. Nesting does not provide ''t''-of-''n'' threshold signing. Producing a final signature requires contributions from all leaf signers in the signer tree.
 
 Nested signing retains MuSig2's nonce-contribution and partial-signature stages, with contributions aggregated recursively through the signer tree. This specification defines the additional rules for recursive key aggregation, nonce aggregation, session construction, partial signing, partial-signature verification, and signature aggregation necessary to produce a BIP340-compatible final signature.
-
-===Requirements Language===
-
-The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 ([https://www.rfc-editor.org/rfc/rfc2119 RFC2119], [https://www.rfc-editor.org/rfc/rfc8174 RFC8174]) when, and only when, they appear in all capitals, as shown here.
 
 ==Overview==
 
@@ -102,11 +98,10 @@ The following BIP327 algorithms are used unchanged:
 * ''ApplyTweak''
 * ''NonceGen''
 * ''NonceAgg''
-* ''PartialSigAgg'' (for final aggregation at the root)
 
 Unless explicitly stated otherwise, the input requirements, failure conditions, serialization rules, and blame requirements of these algorithms apply whenever they are invoked by this specification.
 
-NestedMuSig2 defines its own Session Context and versions of ''GetSessionValues'', ''Sign'', and ''PartialSigVerify''. The nested ''GetSessionValues'' computes the key-aggregation coefficients directly, without a separate nested ''GetSessionKeyAggCoeff'' algorithm. The specification additionally defines ''NonceAggExt'' and ''PartialSigAggIntermediate'' for non-root aggregation nodes. Final signature aggregation at the root uses the original BIP327 ''PartialSigAgg'' with the [https://github.com/bitcoin/bips/blob/8d36efb3e056bce8ad90fa2e792645ac764e979e/bip-0327.mediawiki#session-context BIP327 Session Context] and its unchanged BIP327 internal algorithms. Other BIP327 signing algorithms, including ''DeterministicSign'', are outside the scope of this specification.
+The [https://github.com/bitcoin/bips/blob/8d36efb3e056bce8ad90fa2e792645ac764e979e/bip-0327.mediawiki#session-context BIP327 Session Context] and the algorithms ''GetSessionValues'', ''GetSessionKeyAggCoeff'', ''Sign'', ''PartialSigVerify'', ''PartialSigVerifyInternal'', and ''PartialSigAgg'' are replaced by the nested versions specified below. This specification additionally defines ''NonceAggExt'' to convert the internal aggregate nonce of a non-root group into its first-round nonce contribution to the parent aggregation node. Only the BIP327 algorithms explicitly identified above are incorporated unchanged into this specification. Other BIP327 signing algorithms, including ''DeterministicSign'', are outside the scope of this specification.
 
 As in BIP327, an algorithm instruction to ''fail'' means the algorithm terminates without producing its normal output. An instruction to ''fail and blame'' a party additionally identifies the party to which the failure is attributed. This specification does not require a particular API error type or serialization for such failures.
 
@@ -1061,6 +1056,13 @@ The final verifier does not require knowledge of the signer tree, intermediate a
 ==Changelog==
 
 Version numbers follow the <code>MAJOR.MINOR.PATCH</code> convention described in [[bip-0003.md#changelog-section-and-version-header|BIP3]]. Draft revisions use <code>0.x.y</code> versions and may introduce incompatible changes. Incompatible changes and updates to the pinned BIP327 dependency are recorded in this changelog under a new version.
+
+* '''0.2.0''' (2026-12-19):
+** Adopt RFC2119 and RFC8174 requirements language.
+** Correct session-value and partial-signature verification interfaces and mathematical notation.
+** Clarify nonce consumption, recursive aggregation, session consistency, and failure conditions.
+** Clarify BIP327 interoperability and reference implementation requirements.
+** Refine security considerations, including nesting depth, error reporting, and constant-time operations.
 
 * '''0.1.0''' (2026-12-08):
 ** Initial versioned draft.
