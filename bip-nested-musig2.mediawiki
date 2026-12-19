@@ -752,11 +752,15 @@ NestedMuSig2 is an interactive multi-signature protocol. Its security depends on
 
 ===Security Model, Nesting Depth, and Instantiation Choices===
 
-This specification uses two nonce points per signer (''ν = 2''), as in BIP327. The underlying NestedMuSig2 construction is secure against forgery under the Algebraic One-More Discrete Logarithm (AOMDL) assumption in the algebraic group model and random-oracle model (AGM+ROM).<span id="cite-nested-security"></span><sup>[[#note-nested-security|1]]</sup>
+This specification uses two nonce points per signer (''ν = 2''), as in BIP327. Theorem 2 of the Nested MuSig2 paper establishes existential unforgeability under chosen-message attacks for the abstract two-nonce construction under the Algebraic One-More Discrete Logarithm (AOMDL) assumption in the algebraic group model and random-oracle model (AGM+ROM).<span id="cite-nested-security"></span><sup>[[#note-nested-security|1]]</sup>
 
-This BIP targets shallow signer hierarchies, preferably with an application-level maximum depth ''D'' of 2 to 4. These cover the needs of most motivating applications; the paper notes that most require at most two aggregation levels. Here, ''D'' bounds every signer's path length ''Λ'': flat MuSig2 has depth 1, and a subgroup signing within an outer session has depth 2. It measures signer nesting, not transaction-tree depth.
+The concrete security reduction depends on the maximum nesting depth ''D'', the signing-query and hash-query budgets, and the participant-list size. Here, ''D'' bounds the path length ''&Lambda;'': flat MuSig2 has depth 1, and a subgroup signing within an outer session has depth 2. This measures signer nesting, not transaction-tree depth.
 
-The preferred range is an application policy, not a proven security cutoff. The concrete AGM+ROM bound degrades exponentially with ''D'' and also depends on signing and hash-query budgets. Applications should consider these parameters when choosing their supported depth; the paper does not assign concrete security strengths to particular depths. Its ROM-only proof requires more nonces, while its MerkleNestedMuSig2 variant offers better depth dependence with additional commitment data. Neither alternative is specified by this BIP.<span id="cite-nested-depth"></span><sup>[[#note-nested-depth|2]]</sup>
+The security bound in the AGM+ROM degrades exponentially with the nesting depth. The paper observes that most motivating applications require at most two aggregation levels, but does not establish a concrete security strength for any particular depth.
+
+Applications SHOULD impose a maximum supported nesting depth appropriate to their security requirements and expected usage. An application-level restriction on signing-session depth does not, by itself, establish the corresponding bound on forgery depth assumed by the paper's security theorem.
+
+The paper's ROM-only proof requires more nonce points, while its MerkleNestedMuSig2 variant provides better depth dependence at the cost of additional commitment data. Neither alternative is specified by this BIP.<span id="cite-nested-depth"></span><sup>[[#note-nested-depth|2]]</sup>
 
 This specification additionally makes concrete interoperability choices not defined by the abstract construction in the paper, including:
 * BIP327 optimized key aggregation;
@@ -767,11 +771,15 @@ This specification additionally makes concrete interoperability choices not defi
 * exceptional-point handling; and
 * BIP327 aggregate-key tweaking at the root.
 
-The paper's security proof motivates the recursive construction, but it MUST NOT be interpreted as an independent proof of every additional Bitcoin-specific convention introduced by this BIP.
+The paper's security proof motivates the recursive construction. However, this specification does not establish that the proof directly extends to every additional Bitcoin-specific convention introduced by this BIP.
 
 ===Signing Compatibility Across Upgrades===
 
-An incompatible change to key aggregation, tweaking, or signing rules can change the aggregate public key or prevent participants from producing a valid signature under an existing key. Funds may become inaccessible if an upgrade removes the signing behavior needed to spend existing outputs. Applications SHOULD retain the specification version with the signing policy and in wallet backups, including the signer tree, key ordering, and tweak sequence. Software upgrades MUST NOT silently reinterpret existing policies using a different version of this BIP or its BIP327 dependency. They should preserve compatible signing for existing outputs or provide an explicit migration before removing support. See [[#version-and-protocol-negotiation|Version and Protocol Negotiation]].
+An incompatible change to key aggregation, tweaking, or signing rules can change the aggregate public key or prevent participants from producing a valid signature under an existing key. Funds may become inaccessible if an upgrade removes the signing behavior needed to spend existing outputs.
+
+Applications SHOULD retain the specification version and applicable BIP327 dependency version with the signing policy and in wallet backups, including the signer tree, key ordering, tweak sequence, and tweak modes.
+
+Software upgrades MUST NOT silently reinterpret existing signing policies using incompatible rules. They SHOULD preserve compatible signing behavior for existing outputs or provide an explicit migration procedure that allows those outputs to be spent before the required signing support is removed. See [[#version-and-protocol-negotiation|Version and Protocol Negotiation]].
 
 ===Secret Nonce Reuse===
 
@@ -864,7 +872,9 @@ A signer MUST verify at the application layer that the message, aggregate public
 
 ===Malicious Aggregators===
 
-An aggregator need not be trusted for unforgeability solely because it performs public aggregation computations. As with BIP327, an untrusted aggregator may nevertheless deliberately cause a signing session to abort.
+NestedMuSig2 is designed not to require trust in aggregators for signature unforgeability. The scope and limitations of the underlying security argument are described in [[#security-model-nesting-depth-and-instantiation-choices|Security Model, Nesting Depth, and Instantiation Choices]].
+
+As with BIP327, an untrusted aggregator may deliberately cause a signing session to abort.
 
 A malicious NestedMuSig2 aggregator may disrupt a session by:
 * omitting participant contributions;
@@ -875,22 +885,30 @@ A malicious NestedMuSig2 aggregator may disrupt a session by:
 * supplying malformed intermediate state; or
 * refusing to complete aggregation.
 
-NestedMuSig2 contains potentially several aggregation boundaries, so a malicious internal coordinator may disrupt a subtree even though its parent sees only the subgroup's aggregate public key, external nonce, and aggregate partial signature. Applications requiring blame attribution SHOULD preserve enough transcript information to associate participant occurrences with the public keys, nonces, partial signatures, and aggregate values they supplied.
+NestedMuSig2 contains potentially several aggregation boundaries, so a malicious internal coordinator may disrupt a subtree even though its parent sees only the subgroup's aggregate public key, external nonce, and aggregate partial signature.
+
+Applications requiring blame attribution SHOULD preserve enough transcript information to associate participant occurrences with the public keys, nonces, partial signatures, and aggregate values they supplied.
 
 ===Identifiable Aborts===
 
-''PartialSigVerify'' can identify some malformed or incorrect second-round contributions before final aggregation. However, partial-signature verification does not guarantee that every abort can be attributed to an individual leaf.
+''PartialSigVerify'' can identify malformed or incorrect second-round contributions relative to the supplied verification inputs. However, partial-signature verification does not guarantee that every abort can be attributed to an individual leaf.
+
+As in BIP327, reliable attribution depends on the integrity of participant contributions, correct nonce aggregation and session information, and verification of the relevant partial signatures.
 
 For example, the parent of a nested subgroup may know only:
 * the subgroup's aggregate plain public key;
 * the subgroup's external nonce; and
 * the subgroup's aggregate partial signature.
 
-If the subgroup's aggregate contribution fails verification, the parent may identify the subgroup as the failing participant but may not have the subgroup's internal transcript needed to identify a particular leaf. Applications requiring leaf-level or hierarchical blame SHOULD retain participant-level transcripts inside every relevant subgroup. Identifiable-abort guarantees also depend on honest parties agreeing on the transcript being verified. This BIP does not specify a transcript-consensus or transport-authentication protocol.
+If the subgroup's aggregate contribution fails verification, the parent may identify the subgroup's contribution as invalid, but may not have the subgroup's internal transcript needed to identify a particular leaf.
+
+Applications requiring leaf-level or hierarchical blame SHOULD retain participant-level transcripts inside every relevant subgroup. Identifiable-abort guarantees also depend on honest parties agreeing on the transcript being verified. This BIP does not specify a transcript-consensus or transport-authentication protocol.
 
 ===Partial Signatures Are Not Proofs of Knowledge===
 
-Successful ''PartialSigVerify'' MUST NOT be interpreted as proof that the participant knows a secret key corresponding to ''pk''. A MuSig2 partial signature is not a standalone Schnorr signature or a proof-of-possession protocol. Its purpose is to determine whether a contribution is consistent with the partial-signature equation for a particular signing session and, where possible, to identify disruptive contributions. Applications requiring proof of possession MUST use a separately specified mechanism.
+Successful ''PartialSigVerify'' MUST NOT be interpreted as proof that the participant knows a secret key corresponding to ''pk''. A MuSig2 partial signature is not a standalone Schnorr signature or a proof-of-possession protocol.
+
+Its purpose is to determine whether a contribution is consistent with the partial-signature equation for a particular signing session and, where possible, to identify disruptive contributions. Applications requiring proof of possession MUST use a separately specified mechanism.
 
 ===Duplicate Public Keys===
 
@@ -943,7 +961,7 @@ At the cryptographic interface between a nested subgroup and its parent, the sub
 * one external nonce; and
 * one aggregate partial signature.
 
-The NestedMuSig2 construction is designed so that a parent need not learn whether such a participant is an individual signer or another nested signing group. This property does not imply complete application-level anonymity or unlinkability.
+The NestedMuSig2 signing interface does not require a parent to know whether such a participant is an individual signer or another nested signing group. This property does not imply complete application-level anonymity or unlinkability.
 
 The nested structure may still be revealed through:
 * network connections;
@@ -956,11 +974,13 @@ The nested structure may still be revealed through:
 * observable failures; or
 * explicit disclosure by participants.
 
-Applications requiring subgroup privacy must therefore consider transport and metadata leakage separately from the cryptographic signing protocol.
+Applications requiring subgroup privacy SHOULD consider transport and metadata leakage separately from the cryptographic signing protocol.
 
 ===Availability and Denial of Service===
 
-NestedMuSig2 remains an ''n''-of-''n'' protocol at every aggregation node. Every required participant in every required subtree must participate in order for the root signature to complete. Any required signer or aggregator can therefore prevent successful signing by refusing to participate or by supplying invalid contributions. Nesting does not provide ''t''-of-''n'' threshold signing, redundancy, or fault tolerance. Applications requiring threshold availability require a threshold-signature scheme or another policy mechanism.
+NestedMuSig2 remains an ''n''-of-''n'' protocol at every aggregation node. Every required participant in every required subtree needs to contribute in order for the root signing protocol to complete successfully.
+
+Any required signer or coordinator can therefore prevent successful signing by refusing to participate or by supplying invalid contributions. Nesting does not provide ''t''-of-''n'' threshold signing, redundancy, or fault tolerance. Applications requiring threshold availability require a threshold-signature scheme or another policy mechanism.
 
 Large or deeply nested trees can also consume substantial public-state, hashing, and elliptic-curve computation resources. Implementations processing untrusted signing descriptions SHOULD apply application-appropriate limits to:
 * nesting depth;
@@ -971,7 +991,7 @@ Large or deeply nested trees can also consume substantial public-state, hashing,
 
 ===Transport and Transcript Security===
 
-This BIP does not define a network transport protocol. Applications must ensure that received protocol values are associated with the intended signing session and, where necessary, with the participant or aggregator that supplied them.
+This BIP does not define a network transport protocol. Applications MUST associate received protocol values with the intended signing session and, where necessary for attribution, with the participant occurrence or aggregator that supplied them.
 
 Depending on the application threat model, suitable mechanisms may include:
 * unique session identifiers;
@@ -980,22 +1000,34 @@ Depending on the application threat model, suitable mechanisms may include:
 * authenticated transcripts; or
 * persistent audit records.
 
-This BIP is out of scope for such mechanisms.
+The specification of such mechanisms is outside the scope of this BIP.
+
+===Error Reporting===
+
+Error responses and other observable failure behavior can act as oracles that reveal information about secret values or internal protocol state.
+
+Implementations MUST NOT disclose secret keys, secret nonce scalars, or secret-dependent intermediate scalar values through error responses. Implementations SHOULD avoid externally observable distinctions between secret-dependent failure conditions where such distinctions could disclose information about secret material.
+
+This does not prohibit reporting invalid public protocol contributions or assigning blame as specified by the algorithms.
 
 ===Side Channels and Secret Memory===
 
-The accompanying Python reference implementation is not suitable for production use. Production implementations SHOULD use constant-time cryptographic operations for computations involving secret scalars and MUST avoid implementation behavior that exposes secret keys or secret nonce material through avoidable side channels.
+The accompanying Python reference implementation is not suitable for production use. Production implementations MUST use constant-time cryptographic operations with respect to secret scalar inputs.
+
+Constant-time operations address timing and related implementation leakage but do not, by themselves, protect against every form of side-channel or fault attack. Implementations SHOULD consider additional protections appropriate to their threat model.
 
 Implementations SHOULD minimize unnecessary copies of:
 * secret signing keys;
 * secret nonce scalars; and
 * secret intermediate scalar values.
 
-Where reliable immediate memory erasure is unavailable, implementations should nevertheless structure ownership of secret nonce state so that consumed nonce material cannot be reused.
+Secret nonce state MUST remain unavailable for reuse after consumption, including on platforms where reliable immediate memory erasure is unavailable.
 
 ===Final Signature Verification===
 
-A successful NestedMuSig2 signing session produces an ordinary BIP340 signature. Implementations SHOULD verify the completed signature using ordinary BIP340 verification before releasing, broadcasting, or otherwise relying on it.
+A successful NestedMuSig2 signing session produces an ordinary BIP340 signature. Implementations SHOULD verify the completed signature using ordinary BIP340 verification before releasing or broadcasting it.
+
+The completed signature MUST NOT be accepted as valid unless BIP340 verification succeeds.
 
 Final verification requires only:
 * the final 32-byte X-only root public key;
@@ -1015,6 +1047,5 @@ Version numbers follow the <code>MAJOR.MINOR.PATCH</code> convention described i
 
 ==Footnotes==
 
-# <span id="note-nested-security"></span>Nadav Kohen, [https://eprint.iacr.org/2026/223.pdf Nested MuSig2], Section 5.2, Theorem 2; proof in Appendix C. The theorem establishes existential unforgeability under chosen-message attacks (EUF-CMA) with two nonces for a bounded maximum nesting depth ''D''. AGM+ROM is also used for BIP327's two-nonce variant; see [https://github.com/bitcoin/bips/blob/8d36efb3e056bce8ad90fa2e792645ac764e979e/bip-0327.mediawiki#choosing-the-size-of-the-nonce BIP327, "Choosing the Size of the Nonce"]. These models idealize hash functions and restrict adversaries to supplying algebraic representations of their output group elements. The result is conditional on those models and the AOMDL assumption; it does not replace review of the concrete instantiation or implementation. [[#cite-nested-security|↑]]
-# <span id="note-nested-depth"></span>Nadav Kohen, [https://eprint.iacr.org/2026/223.pdf Nested MuSig2], Section 4, "Security Degradation in the Nesting Depth" and Table 2, and the opening of Section 5. The paper describes most motivating applications as having ''D &le; 2'' and declines to state concrete bit-security figures because the bounds are loose; the preferred 2-to-4 range above is this BIP's application guidance. Theorem 1's ROM-only construction requires ''ν = 2<sup>D+1</sup>'' nonces (eight at depth 2) and has doubly exponential depth dependence. Appendix D, Theorem 4 gives MerkleNestedMuSig2 quartic depth dependence under AGM+ROM, but changes the signing messages. [[#cite-nested-depth|↑]]
-
+# <span id="note-nested-security"></span>Nadav Kohen, [https://eprint.iacr.org/2026/223.pdf Nested MuSig2], Theorem 2. The theorem establishes existential unforgeability under chosen-message attacks (EUF-CMA) for the abstract two-nonce construction under the AOMDL assumption in the AGM+ROM, subject to bounds on signing queries, hash queries, participant-list size, and the maximum depth ''D'' of signing sessions and the forgery. AGM+ROM is also used for BIP327's two-nonce variant; see [https://github.com/bitcoin/bips/blob/8d36efb3e056bce8ad90fa2e792645ac764e979e/bip-0327.mediawiki#choosing-the-size-of-the-nonce BIP327, "Choosing the Size of the Nonce"]. The ROM models hash functions as random oracles, while the AGM requires adversaries to provide algebraic representations of their output group elements. The result is conditional on these models and the AOMDL assumption and does not establish the security of every concrete instantiation or implementation choice. [[#cite-nested-security|↑]]
+# <span id="note-nested-depth"></span>Nadav Kohen, [https://eprint.iacr.org/2026/223.pdf Nested MuSig2], "Security Degradation in the Nesting Depth", Table 2, and Theorems 1, 2, and 4. The paper notes that most motivating applications have ''D &le; 2''. This observation is not a concrete security cutoff. Theorem 1's ROM-only construction requires ''ν = 2<sup>D+1</sup>'' nonces (eight at depth 2), with doubly exponential depth dependence. Theorem 2's two-nonce AGM+ROM construction has exponential depth dependence, whereas Theorem 4 gives MerkleNestedMuSig2 quartic depth dependence under AGM+ROM using additional commitment data. [[#cite-nested-depth|↑]]
