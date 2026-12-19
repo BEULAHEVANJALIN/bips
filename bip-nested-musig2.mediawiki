@@ -175,35 +175,47 @@ The final challenge is computed exactly using the BIP340 challenge hash and enco
 
 ===Key Generation and Aggregation===
 
-This specification uses the BIP327 algorithms ''IndividualPubkey'', ''KeySort'', ''KeyAgg'', ''KeyAggCoeff'', ''GetPlainPubkey'', ''GetXonlyPubkey'', and ''ApplyTweak'' as specified in BIP327. Their input requirements, failure conditions, and serialization rules apply whenever they are invoked below.
+This specification uses the BIP327 algorithms ''IndividualPubkey'', ''KeySort'', ''KeyAgg'', ''KeyAggCoeff'', ''GetPlainPubkey'', ''GetXonlyPubkey'', and ''ApplyTweak'' unchanged. Their input requirements, failure conditions, and serialization rules apply whenever they are invoked below.
 
 The Nested MuSig2 paper defines recursive key aggregation over group elements. This specification instantiates that construction using BIP327 plain public keys and BIP327's optimized key-aggregation algorithm. To ensure interoperability, participant plain public keys MUST be sorted with ''KeySort'' independently at each aggregation node before invoking ''KeyAgg''.
 
 ====Nested Key Aggregation====
 
-Key aggregation is performed independently at every aggregation node. For a node at level ''d'' on a particular signer's path, let ''L<sub>d</sub>'' be the participant plain-public-key list for that node after sorting with ''KeySort''. The node's KeyAgg Context is ''keyagg_ctx<sub>d</sub> = KeyAgg(L<sub>d</sub>)''. Each aggregation node MUST compute a separate KeyAgg Context from exactly the participant occurrences belonging to that node. Duplicate participant public keys are permitted as specified by BIP327; sorting MUST preserve every occurrence. For every non-root aggregation node at level ''d > 0'', let ''pk<sub>d−1</sub> = GetPlainPubkey(keyagg_ctx<sub>d</sub>)''. The resulting 33-byte plain public key is the participant public key by which the level-''d'' node is represented in ''L<sub>d−1</sub>'' at its parent aggregation node.
+Key aggregation is performed independently at every aggregation node. For a node at level ''d'' on a particular signer's path, let ''L<sub>d</sub>'' be the participant plain-public-key list for that node after sorting with ''KeySort''. The node's KeyAgg Context is ''keyagg_ctx<sub>d</sub> = KeyAgg(L<sub>d</sub>)''. Each aggregation node MUST derive its own KeyAgg Context from exactly the participant public-key occurrences belonging to that node. Duplicate participant public keys are permitted as specified by BIP327, and sorting MUST preserve every occurrence.
 
-The parent node's ''KeyAgg'' invocation consumes this plain public key in the same way it consumes any other participant plain public key. An internal node's KeyAgg Context itself is not an input to the parent's ''KeyAgg'' computation. In particular, the internal node's ''gacc'' and ''tacc'' values are not inherited by the parent KeyAgg Context. The parent independently derives its own ''gacc'' and ''tacc'' as part of its own BIP327 key-aggregation and tweaking operations.
+For every non-root aggregation node at level ''d > 0'', let ''pk<sub>d−1</sub> = GetPlainPubkey(keyagg_ctx<sub>d</sub>)''. The resulting 33-byte plain public key is the participant public key by which the level-''d'' node is represented in ''L<sub>d−1</sub>'' at its parent aggregation node.
 
-Implementations MAY cache intermediate KeyAgg Contexts or other public metadata. Such cached state has no cryptographic role in the parent ''KeyAgg'' invocation beyond the internal aggregate plain public key derived from it.
+The parent node's ''KeyAgg'' invocation treats this plain public key in the same way as any other participant plain public key. The intermediate node's KeyAgg Context is not an input to the parent's ''KeyAgg'' computation. In particular, the intermediate node's ''gacc'' and ''tacc'' values are not inherited by the parent KeyAgg Context.
+
+Implementations MAY cache intermediate KeyAgg Contexts or other public metadata. Such cached state does not change the inputs to the parent node's ''KeyAgg'' computation.
 
 ====Intermediate Aggregate Public Keys====
 
-An intermediate aggregate public key MUST be represented by the 33-byte BIP327 plain-public-key encoding returned by ''GetPlainPubkey''. It MUST NOT be converted to an X-only public key before being used as a participant key in a parent ''KeyAgg'' invocation. For an intermediate aggregate point ''Q'', ''GetPlainPubkey'' returns ''cbytes(Q)'', which preserves the parity of ''Q''. The corresponding X-only encoding does not preserve that information and therefore does not uniquely identify the same group element. The recursive key aggregation defined here requires the actual internal aggregate group element as the participant public key at the next aggregation level.
+An intermediate aggregate public key MUST be represented by the 33-byte BIP327 plain-public-key encoding returned by ''GetPlainPubkey'' when used as a participant key in a parent ''KeyAgg'' invocation. It MUST NOT be replaced by its X-only encoding.
 
-Intermediate aggregate public keys are independent of a particular signing session and MAY be computed before signing. A participant that knows the corresponding public-key subtree can derive an intermediate aggregate public key locally. A participant that does not know that subtree MAY instead receive the 33-byte aggregate plain public key as the participant key representing the nested subgroup. The recursive signing algorithms do not require disclosure of the subgroup's internal participant keys to parties outside that subgroup.
+For an intermediate aggregate point ''Q'', ''GetPlainPubkey'' returns ''cbytes(Q)'', which preserves the parity of ''Q''. The corresponding X-only encoding does not preserve that information and therefore does not uniquely identify the same group element. Recursive key aggregation requires the actual intermediate aggregate group element as the participant public key at the next aggregation level.
+
+Intermediate aggregate public keys are independent of a particular signing session and can be computed before signing. A participant that knows the corresponding public-key subtree can derive an intermediate aggregate public key locally. A participant that does not know that subtree MAY instead receive the 33-byte aggregate plain public key representing the nested subgroup. The recursive signing algorithms do not require disclosure of the subgroup's internal participant keys to parties outside that subgroup.
 
 ====Root Aggregation====
 
-The root aggregation node uses the same key-aggregation procedure as every other node. Let ''L<sub>0</sub>'' be the sorted list of root-level participant plain public keys. The untweaked root KeyAgg Context is ''keyagg_ctx<sub>0</sub> = KeyAgg(L<sub>0</sub>)''. Without aggregate-key tweaks, the root aggregate public key used for BIP340 verification is ''aggpk = GetXonlyPubkey(keyagg_ctx<sub>0</sub>)''.
+The root aggregation node uses the same key-aggregation procedure as every other node. Let ''L<sub>0</sub>'' be the sorted list of root-level participant plain public keys. The untweaked root KeyAgg Context is ''keyagg_ctx<sub>0</sub> = KeyAgg(L<sub>0</sub>)''.
 
 ====Aggregate-Key Tweaking====
 
-The Nested MuSig2 construction referenced by this specification does not define aggregate-key tweaking. This specification also supports the BIP327 aggregate-key tweaking mechanism only at the root aggregation node. If the application specifies root-level aggregate-key tweaks, it MUST apply them sequentially to ''keyagg_ctx<sub>0</sub>'' using BIP327 ''ApplyTweak''. Any participants who act as an aggregator at the root level MUST use the same ordered tweak sequence and the same ''is_xonly_t'' value for each tweak. For tweaks ''tweak<sub>1</sub>, ..., tweak<sub>v</sub>'', let ''keyagg_ctx<sub>0,0</sub> = keyagg_ctx<sub>0</sub>'' and, for ''i = 1, ..., v'', ''keyagg_ctx<sub>0,i</sub> = ApplyTweak(keyagg_ctx<sub>0,i−1</sub>, tweak<sub>i</sub>, is_xonly_t<sub>i</sub>)''. Fail if any invocation of ''ApplyTweak'' fails according to BIP327.
+The Nested MuSig2 construction referenced by this specification does not define aggregate-key tweaking. This specification supports BIP327 aggregate-key tweaking only at the root aggregation node.
 
-After all tweaks are applied, let ''keyagg_ctx<sub>root</sub> = keyagg_ctx<sub>0,v</sub>'' when ''v > 0'', and let ''keyagg_ctx<sub>root</sub> = keyagg_ctx<sub>0</sub>'' when ''v = 0''. The final root X-only aggregate public key is ''aggpk = GetXonlyPubkey(keyagg_ctx<sub>root</sub>)''. This 32-byte X-only public key is the public key under which the final BIP340 signature is verified. The same final root KeyAgg Context, including its ''gacc'' and ''tacc'' values, MUST be used by the signing, partial-signature verification, and final root partial-signature aggregation algorithms defined below.
+If root aggregate-key tweaks are specified, they MUST be applied sequentially to ''keyagg_ctx<sub>0</sub>'' using BIP327 ''ApplyTweak''. All parties deriving the root KeyAgg Context for a signing session MUST use the same ordered tweak sequence and corresponding tweak modes.
 
-''ApplyTweak'' MUST NOT be applied to the KeyAgg Context of a non-root aggregation node. The nested signing and intermediate partial-signature aggregation algorithms in this specification account for recursive key-aggregation coefficients, but do not define the additional parity and tweak terms required if an intermediate aggregate key were modified with ''ApplyTweak''. Intermediate aggregate-key tweaking is therefore outside the scope of this specification. This restriction applies only to BIP327 aggregate-key tweaking at a non-root aggregation node. It does not restrict how a leaf signer derives or otherwise constructs its individual secret key and corresponding plain public key before supplying that public key to the NestedMuSig2 protocol.
+For tweaks ''tweak<sub>1</sub>, ..., tweak<sub>v</sub>'', let ''keyagg_ctx<sub>0,0</sub> = keyagg_ctx<sub>0</sub>'' and, for ''i = 1, ..., v'', let ''keyagg_ctx<sub>0,i</sub> = ApplyTweak(keyagg_ctx<sub>0,i−1</sub>, tweak<sub>i</sub>, is_xonly_t<sub>i</sub>)''. Fail if any invocation of ''ApplyTweak'' fails according to BIP327.
+
+After all tweaks are applied, let ''keyagg_ctx<sub>root</sub> = keyagg_ctx<sub>0,v</sub>''. When ''v = 0'', this is the untweaked root KeyAgg Context. The final root X-only aggregate public key is ''aggpk = GetXonlyPubkey(keyagg_ctx<sub>root</sub>)''. This 32-byte X-only public key is the public key under which the final BIP340 signature is verified.
+
+The signing, partial-signature verification, and final partial-signature aggregation algorithms MUST use the corresponding values from the same root KeyAgg Context.
+
+''ApplyTweak'' MUST NOT be applied to the KeyAgg Context of a non-root aggregation node. The nested signing and intermediate partial-signature aggregation algorithms in this specification account for recursive key-aggregation coefficients, but do not define the additional parity and tweak terms required if an intermediate aggregate key were modified with ''ApplyTweak''. Intermediate aggregate-key tweaking is therefore outside the scope of this specification.
+
+This restriction applies only to BIP327 aggregate-key tweaking at a non-root aggregation node. It does not restrict how a leaf signer derives or otherwise constructs its individual secret key and corresponding plain public key before supplying that public key to the NestedMuSig2 protocol.
 
 ===Nonce Generation===
 
@@ -232,17 +244,23 @@ During the first signing stage, nonce aggregation proceeds recursively from the 
 * A direct leaf signer contributes the 66-byte ''pubnonce'' returned by ''NonceGen''.
 * A nested internal aggregation node contributes the 66-byte external nonce returned by ''NonceAggExt''.
 
-For an aggregation node at level ''d'', let ''L<sub>d</sub> = (pk<sub>1,d</sub>, ..., pk<sub>u,d</sub>)'' be its sorted participant public-key list. Let ''contribution<sub>1..u</sub>'' contain exactly one nonce contribution for each corresponding participant occurrence in ''L<sub>d</sub>''. Implementations MUST retain an unambiguous association between each public-key occurrence and its nonce contribution. This is required even when duplicate public keys occur. The ordering does not affect the group sum computed by ''NonceAgg'', but the association is required for contribution attribution and later partial-signature verification. The node computes ''out<sub>d</sub> = NonceAgg(contribution<sub>1</sub>, ..., contribution<sub>u</sub>)''. The 66-byte value ''out<sub>d</sub>'' is called the node's '''internal aggregate nonce'''. Its two components are aggregate points and therefore use the BIP327 ''cbytes_ext'' representation. For a non-root node, where ''0 < d < &lambda; - 1'', let ''pk<sub>d−1</sub> = GetPlainPubkey(KeyAgg(L<sub>d</sub>))''. The node computes ''extnonce<sub>d</sub> = NonceAggExt(out<sub>d</sub>, pk<sub>d−1</sub>)'' and supplies ''extnonce<sub>d</sub>'' as its nonce contribution to its parent aggregation node at level ''d−1''.
+For an aggregation node at level ''d'', let ''L<sub>d</sub> = (pk<sub>d,1</sub>, ..., pk<sub>d,u</sub>)'' be its sorted participant public-key list. Let ''contribution<sub>1..u</sub>'' contain exactly one nonce contribution for each corresponding participant occurrence in ''L<sub>d</sub>''. Implementations MUST retain an unambiguous association between each public-key occurrence and its nonce contribution. This is required even when duplicate public keys occur. The ordering does not affect the group sum computed by ''NonceAgg'', but the association is required for contribution attribution and later partial-signature verification.
 
-At the root, ''out<sub>0</sub>'' is retained as the root internal aggregate nonce. No external nonce is required because the root has no parent, and this specification therefore does not invoke ''NonceAggExt'' on ''out<sub>0</sub>''. The root nonce-binding factor is computed according to BIP327: ''b<sub>0</sub> = int(hash<sub>MuSig/noncecoef</sub>(out<sub>0</sub> || xbytes(Q) || m)) mod n'', where ''Q'' is the root aggregate public key after all root-level tweaks have been applied.
+The node computes ''out<sub>d</sub> = NonceAgg(contribution<sub>1</sub>, ..., contribution<sub>u</sub>)''; fail if that fails. The 66-byte value ''out<sub>d</sub>'' is called the node's '''internal aggregate nonce'''. Its two components are aggregate points and therefore use the BIP327 ''cbytes_ext'' representation.
 
-For the same sorted root public-key list, tweak sequence, aggregate nonce, and message, root nonce aggregation and root nonce processing therefore coincide with BIP327.
+For a non-root aggregation node at level ''d > 0'', let ''pk<sub>d−1</sub> = GetPlainPubkey(KeyAgg(L<sub>d</sub>))''. The node computes ''extnonce<sub>d</sub> = NonceAggExt(out<sub>d</sub>, pk<sub>d−1</sub>)''; fail if that fails. The node supplies ''extnonce<sub>d</sub>'' as its nonce contribution to its parent aggregation node at level ''d−1''.
+
+At the root, ''out<sub>0</sub>'' is retained as the root internal aggregate nonce. No external nonce is required because the root has no parent, and this specification therefore does not invoke ''NonceAggExt'' on ''out<sub>0</sub>''. Once the message and final root aggregate public key are known, the root nonce-binding factor is computed according to BIP327: ''b<sub>0</sub> = int(hash<sub>MuSig/noncecoef</sub>(out<sub>0</sub> || xbytes(Q) || m)) mod n'', where ''Q'' is the root aggregate public-key point after all root-level tweaks have been applied.
+
+For the same sorted root public-key list, tweak sequence, tweak modes, aggregate nonce, and message, root nonce processing coincides with BIP327.
 
 ====Internal Aggregate Nonces and the Nonce Path====
 
-Every aggregation node MUST preserve the exact internal aggregate nonce ''out<sub>d</sub>'' used in the signing session until that session completes or aborts. An implementation MAY retain ''out<sub>d</sub>'' directly or reconstruct it from authenticated first-round session state, provided that the reconstructed value is exactly the value from which the node's external nonce was derived. Before producing a partial signature, a leaf signer MUST obtain or reconstruct the sequence ''nonce_path = (out<sub>0</sub>, ..., out<sub>Λ−1</sub>)'' for the aggregation nodes on its path from the root to the leaf.
+Every aggregation node MUST preserve the exact internal aggregate nonce ''out<sub>d</sub>'' used in the signing session until that session completes or aborts. An implementation MAY retain ''out<sub>d</sub>'' directly or reconstruct it from authenticated first-round session state, provided that the reconstructed value is identical to the original internal aggregate nonce.
 
-Every element of ''nonce_path'' MUST be an internal aggregate nonce produced by ''NonceAgg''. An external nonce returned by ''NonceAggExt'' MUST NOT be substituted for an internal aggregate nonce in this path. For every non-root node, the ''out<sub>d</sub>'' used in the leaf's nonce path MUST be the exact value from which that node derived the external nonce supplied to its parent.
+Before producing a partial signature, a leaf signer MUST obtain or reconstruct the sequence ''nonce_path = (out<sub>0</sub>, ..., out<sub>&Lambda;−1</sub>)'' for the aggregation nodes on its path from the root to the leaf.
+
+Every element of ''nonce_path'' MUST be the internal aggregate nonce produced by ''NonceAgg'' for the corresponding aggregation node. An external nonce returned by ''NonceAggExt'' MUST NOT be substituted for an internal aggregate nonce in this path. For every non-root node, the ''out<sub>d</sub>'' used in the leaf's nonce path MUST be the exact value from which that node derived the external nonce supplied to its parent.
 
 This specification does not prescribe a transport mechanism for distributing the nonce path. Aggregators MAY forward path prefixes toward leaves, or participants MAY reconstruct the required values from authenticated signing transcripts.
 
@@ -260,18 +278,18 @@ Algorithm ''NonceAggExt(aggnonce, pk_agg)'':
 * Inputs:
 ** ''aggnonce'': the 66-byte internal aggregate nonce produced by ''NonceAgg'' for a non-root aggregation node.
 ** ''pk_agg'': the 33-byte BIP327 plain aggregate public key by which that node is represented at its parent.
-* ''Fail'' if ''len(aggnonce) ≠ 66''.
-* ''Fail'' if ''len(pk_agg) ≠ 33''.
-* Let ''Q = cpoint(pk_agg)''; ''Fail'' if that fails.
-* Let ''R'<sub>1</sub> = cpoint_ext(aggnonce[0:33])''; ''Fail'' if that fails.
-* Let ''R'<sub>2</sub> = cpoint_ext(aggnonce[33:66])''; ''Fail'' if that fails.
+* Fail if ''len(aggnonce) ≠ 66''.
+* Fail if ''len(pk_agg) ≠ 33''.
+* Let ''Q = cpoint(pk_agg)''; fail if that fails.
+* Let ''R&prime;<sub>1</sub> = cpoint_ext(aggnonce[0:33])''; fail if that fails.
+* Let ''R&prime;<sub>2</sub> = cpoint_ext(aggnonce[33:66])''; fail if that fails.
 * Let ''b = AggNonceCoeffHash(aggnonce, Q)''.
-* Let ''R<sub>1</sub> = R'<sub>1</sub>''.
-* Let ''R<sub>2</sub> = b⋅R'<sub>2</sub>''.
-* ''Fail'' if ''R<sub>1</sub>'' or ''R<sub>2</sub>'' is the point at infinity.
+* Let ''R<sub>1</sub> = R&prime;<sub>1</sub>''.
+* Let ''R<sub>2</sub> = b⋅R&prime;<sub>2</sub>''.
+* Fail if ''R<sub>1</sub>'' or ''R<sub>2</sub>'' is the point at infinity.
 * Return ''cbytes(R<sub>1</sub>) || cbytes(R<sub>2</sub>)''.
 
-For the BIP327 two-nonce instantiation, only the second internal aggregate nonce point is multiplied by ''b''. This is the specialization of the NestedMuSig2 rule ''R<sub>j</sub> = b<sup>j−1</sup>⋅R'<sub>j</sub>''. Therefore, ''R<sub>1</sub> = R'<sub>1</sub>'' and ''R<sub>2</sub> = b⋅R'<sub>2</sub>''. As external nonces propagate toward the root, repeated invocations of ''NonceAggExt'' multiply the contribution of a leaf's second nonce point by the intermediate binding factors on that leaf's path. The root binding factor is applied during root nonce processing, giving the accumulated coefficient ''b̌ = b<sub>0</sub>·b<sub>1</sub>·...·b<sub>Λ−1</sub> mod n''.
+For the BIP327 two-nonce instantiation, only the second internal aggregate nonce point is multiplied by ''b''. This is the specialization of the NestedMuSig2 rule ''R<sub>j</sub> = b<sup>j−1</sup>⋅R&prime;<sub>j</sub>''. Therefore, ''R<sub>1</sub> = R&prime;<sub>1</sub>'' and ''R<sub>2</sub> = b⋅R&prime;<sub>2</sub>''. As external nonces propagate toward the root, repeated invocations of ''NonceAggExt'' multiply the contribution of a leaf's second nonce point by the intermediate binding factors on that leaf's path. The root binding factor is applied during root nonce processing, giving the accumulated coefficient ''b&#780; = b<sub>0</sub>·b<sub>1</sub>·...·b<sub>&Lambda;−1</sub> mod n''.
 
 ====Points at Infinity====
 
@@ -284,17 +302,27 @@ This non-root behavior is distinct from BIP327 root nonce processing. At the roo
 ===Session Context===
 
 The '''Session Context''' of a leaf signer contains the public information required to reconstruct the NestedMuSig2 signing values along that signer's path to the root. It consists of:
-* ''nonce_path'': the sequence ''(out<sub>0</sub>, ..., out<sub>Λ−1</sub>)'' of internal aggregate nonces at the aggregation nodes on the signer's path, ordered from the root toward the leaf. Each ''out<sub>d</sub>'' is a 66-byte BIP327 aggregate nonce of the form ''cbytes_ext(R<sub>1,d</sub>) || cbytes_ext(R<sub>2,d</sub>)''. Either component may encode the point at infinity as 33 zero bytes, as permitted for BIP327 aggregate nonces.
-* ''cosigner_key_path'': the sequence ''(T<sub>0</sub>, ..., T<sub>Λ−1</sub>)'' of cosigner plain-public-key multisets at the aggregation nodes on the signer's path, ordered from the root toward the leaf.<br>Each ''T<sub>d</sub>'' contains one 33-byte BIP327 plain public key for every participant occurrence at level ''d'' other than the distinguished occurrence represented by ''pk<sub>d</sub>''. <br>An element of ''T<sub>d</sub>'' may represent either an individual signer or a nested subgroup. The algorithms defined by this specification do not require distinguishing those cases. <br>''T<sub>d</sub>'' MAY be empty. It MAY contain one or more public-key occurrences whose 33-byte serialization equals ''pk<sub>d</sub>'', because BIP327 permits duplicate participant public keys.<br>The ordering used to represent ''T<sub>d</sub>'' has no cryptographic significance. The corresponding participant list is constructed as ''L<sub>d</sub> = KeySort({pk<sub>d</sub>} ⊎ T<sub>d</sub>)'', where ⊎ denotes multiset union and inserts exactly one distinguished occurrence of ''pk<sub>d</sub>''.
+* ''nonce_path'': the sequence ''(out<sub>0</sub>, ..., out<sub>&Lambda;−1</sub>)'' of internal aggregate nonces at the aggregation nodes on the signer's path, ordered from the root toward the leaf. Each ''out<sub>d</sub>'' is a 66-byte BIP327 aggregate nonce of the form ''cbytes_ext(R<sub>1,d</sub>) || cbytes_ext(R<sub>2,d</sub>)''. This encoding permits either component to represent the point at infinity as 33 zero bytes. Non-root internal aggregate nonces remain subject to the failure conditions of ''NonceAggExt''.
+* ''cosigner_key_path'': the sequence ''(T<sub>0</sub>, ..., T<sub>&Lambda;−1</sub>)'' of cosigner plain-public-key multisets at the aggregation nodes on the signer's path, ordered from the root toward the leaf.<br>Each ''T<sub>d</sub>'' contains one 33-byte BIP327 plain public key for every participant occurrence at level ''d'' other than the distinguished occurrence represented by ''pk<sub>d</sub>''.<br>An element of ''T<sub>d</sub>'' may represent either an individual signer or a nested subgroup. The algorithms defined by this specification do not require distinguishing those cases.<br>''T<sub>d</sub>'' may be empty. It may contain one or more public-key occurrences whose 33-byte serialization equals ''pk<sub>d</sub>'', because BIP327 permits duplicate participant public keys.<br>The ordering used to represent ''T<sub>d</sub>'' has no cryptographic significance. The corresponding participant list is constructed as ''L<sub>d</sub> = KeySort({pk<sub>d</sub>} ⊎ T<sub>d</sub>)'', where ⊎ denotes multiset union and inserts exactly one distinguished occurrence of ''pk<sub>d</sub>''. The input to ''KeySort'' is a list containing every occurrence in the resulting multiset.
 * ''tweak<sub>1..v</sub>'': the ordered sequence of ''v'' 32-byte BIP327 aggregate-key tweaks applied at the root aggregation node, with ''0 ≤ v < 2<sup>32</sup>''.
 * ''is_xonly_t<sub>1..v</sub>'': ''v'' booleans, one BIP327 tweak-mode flag corresponding to each element of ''tweak<sub>1..v</sub>''.
 * ''m'': the message to be signed, represented as a byte array.
 
-All fields of the Session Context are public. The Session Context contains no secret key or secret nonce material. The sequences ''nonce_path'' and ''cosigner_key_path'' MUST have the same length ''Λ'', with ''Λ ≥ 1''. For every level ''d'', the resulting list ''L<sub>d</sub>'' MUST satisfy the BIP327 ''KeySort'' and ''KeyAgg'' size requirement ''0 < len(L<sub>d</sub>) < 2<sup>32</sup>''. The signer reconstructs ''pk<sub>d</sub>'' recursively from its individual plain public key and the lower-level entries of ''cosigner_key_path''. Consequently, Session Contexts are path-local: different leaves in the same NestedMuSig2 tree generally have different ''nonce_path'' and ''cosigner_key_path'' values. A leaf does not need the public-key structure of subtrees that are not on its own aggregation path; such a subtree may be represented solely by its aggregate plain public key in the appropriate ''T<sub>d</sub>''.
+All fields of the Session Context are public protocol data. The Session Context contains no secret key or secret nonce material. This does not require disclosure of the complete Session Context to other participants.
 
-If an implementation associates participant identities or blame information with public-key occurrences, that association MUST distinguish occurrences, not just distinct public-key byte strings. Applying ''KeySort'' MUST NOT lose this occurrence-level association. Implementations MAY cache values derived from a Session Context, including values produced by ''GetSessionValues''. A cached value MUST only be reused with the exact Session Context from which it was derived. Implementations SHOULD treat an accepted Session Context as immutable. Although confidentiality of the Session Context is not required, the Session Context and any cached values derived from it MUST be protected against unauthorized modification before and during signing. Before releasing a partial signature, a signer MUST ensure that the message, root aggregate-key tweak policy, and cosigner-key path correspond to the authorization it intends to make. The signer MUST use the exact ''nonce_path'' associated with the first-round state for that signing session.
+The sequences ''nonce_path'' and ''cosigner_key_path'' MUST have the same length ''&Lambda;'', with ''&Lambda; ≥ 1''. For every level ''d'', the resulting list ''L<sub>d</sub>'' MUST satisfy the BIP327 ''KeySort'' and ''KeyAgg'' size requirement ''0 < len(L<sub>d</sub>) < 2<sup>32</sup>''.
 
-This specification does not require a leaf signer to possess every individual public nonce or the complete public-key tree in order to independently reconstruct every internal aggregate nonce. An application MAY provide such transcript information for stronger local validation, but NestedMuSig2 security does not depend on a particular transcript-transport or coordinator architecture.
+The signer reconstructs ''pk<sub>d</sub>'' recursively from its individual plain public key and the lower-level entries of ''cosigner_key_path''. Consequently, Session Contexts are path-local: different leaves in the same NestedMuSig2 tree generally have different ''nonce_path'' and ''cosigner_key_path'' values. A leaf does not need the public-key structure of subtrees that are not on its own aggregation path; such a subtree may be represented solely by its aggregate plain public key in the appropriate ''T<sub>d</sub>''.
+
+If an implementation associates participant identities or blame information with public-key occurrences, that association MUST distinguish occurrences, not just distinct public-key byte strings. Applying ''KeySort'' MUST NOT lose this occurrence-level association.
+
+Implementations MAY cache values derived from a Session Context, including values produced by ''GetSessionValues''. Cached values MUST only be reused when the inputs to the computation from which they were derived remain unchanged. In particular, cached results of ''GetSessionValues'' MUST correspond to both the Session Context and the public-key argument used to derive them.
+
+Implementations SHOULD treat an accepted Session Context as immutable. Although confidentiality of the Session Context is not required by the signing algorithms, the accepted Session Context, computations derived from it, and cached results MUST be protected against unauthorized modification before and during signing.
+
+Before releasing a partial signature, a signer MUST ensure that the message, root aggregate public key, root aggregate-key tweak policy, and cosigner-key path correspond to the authorization it intends to make. The signer MUST use the ''nonce_path'' associated with the first-round state for that signing session, as specified in [[#internal-aggregate-nonces-and-the-nonce-path|Internal Aggregate Nonces and the Nonce Path]].
+
+This specification does not require a leaf signer to independently reconstruct every internal aggregate nonce from its constituent nonce contributions or to possess the complete public-key tree. An application MAY provide such transcript information for stronger local validation. This specification does not prescribe a particular transcript-transport mechanism or coordinator architecture.
 
 ===Signing===
 
@@ -428,14 +456,17 @@ If identifiable aborts are not required, an application MAY omit verification of
 
 Second-round aggregation proceeds recursively from the leaves toward the root. At a non-root aggregation node, participant partial signatures are combined into one 32-byte partial signature representing that entire nested subgroup at its parent. At the root, the root-level participant contributions are aggregated using the unchanged BIP327 final partial-signature aggregation procedure.
 
+At every aggregation node, implementations MUST preserve the association between each partial signature and its corresponding participant occurrence. This association is required for contribution attribution, even though the ordering of partial signatures does not affect the scalar sum.
+
 ====Intermediate Partial Signature Aggregation====
 
-For a non-root aggregation node, let ''psig<sub>1..u</sub>'' contain exactly one second-round contribution for every participant occurrence at that node. Intermediate aggregate public keys are not tweaked. Consequently, intermediate aggregation consists only of scalar addition; no tweak contribution is added.
+For a non-root aggregation node, the aggregator MUST supply exactly one second-round contribution for every participant occurrence at that node. Let ''psig<sub>1..u</sub>'' contain these contributions. Intermediate aggregate public keys are not tweaked. Consequently, intermediate aggregation consists only of scalar addition; no tweak contribution is added.
 
 Algorithm ''PartialSigAggIntermediate(psig<sub>1..u</sub>)'':
 * Inputs:
 ** The number ''u'' of participant contributions, with ''0 < u < 2<sup>32</sup>''.
 ** ''psig<sub>1..u</sub>'': one 32-byte partial signature for every participant occurrence at the aggregation node.
+* Fail if ''u = 0'' or ''u ≥ 2<sup>32</sup>''.
 * For ''i = 1, ..., u'':
 ** If ''len(psig<sub>i</sub>) ≠ 32'', fail and blame participant occurrence ''i'' for an invalid partial signature.
 ** Let ''s<sub>i</sub> = int(psig<sub>i</sub>)''.
@@ -446,11 +477,13 @@ Algorithm ''PartialSigAggIntermediate(psig<sub>1..u</sub>)'':
 The returned value is the partial signature that represents the aggregation node to its parent.
 
 For a node at level ''d > 0'', this aggregate partial signature can be verified with ''PartialSigVerify'' using:
-* the external nonce ''NonceAggExt(out<sub>d</sub>, pk<sub>d−1</sub>)'' as ''pubnonce'';
+* the external nonce ''NonceAggExt(out<sub>d</sub>, pk<sub>d−1</sub>)'' previously supplied to the parent as ''pubnonce'';
 * the node's 33-byte aggregate plain public key ''pk<sub>d−1</sub>'' as ''pk''; and
 * the Session Context truncated to levels ''0, ..., d−1''.
 
-The node's external nonce already incorporates the intermediate nonce-binding factor ''b<sub>d</sub>''. Transformations introduced by nested descendants are already incorporated into the contributions aggregated in ''out<sub>d</sub>''. Consequently, the truncated Session Context does not include level ''d'' or any descendant level. An aggregator that wants identifiable aborts SHOULD run ''PartialSigVerify'' on every participant contribution before invoking ''PartialSigAggIntermediate''. ''PartialSigAggIntermediate'' itself validates only the partial-signature scalar encodings and does not establish that the supplied values satisfy their verification equations.
+The node's external nonce already incorporates the intermediate nonce-binding factor ''b<sub>d</sub>''. Transformations introduced by nested descendants are already incorporated into the contributions aggregated in ''out<sub>d</sub>''. Consequently, the truncated Session Context does not include level ''d'' or any descendant level.
+
+An aggregator that requires identifiable aborts SHOULD run ''PartialSigVerify'' on every participant contribution before invoking ''PartialSigAggIntermediate''. The conditions required for identifiable aborts are described in [[#identifiable-aborts|Identifiable Aborts]]. ''PartialSigAggIntermediate'' itself validates only the partial-signature scalar encodings and does not establish that the supplied values satisfy their verification equations.
 
 ====Root Partial Signature Aggregation====
 
@@ -482,7 +515,7 @@ An implementation SHOULD verify the completed signature using ordinary BIP340 ve
 
 ==Rationale==
 
-NestedMuSig2 is based on the recursive construction described in [[https://eprint.iacr.org/2026/223|Nested MuSig2]], but this specification must add concrete conventions that are not fixed by the abstract construction in the paper. In particular, this specification uses BIP327 public-key aggregation, secp256k1 point encodings, BIP340 tagged hashes, BIP327 nonce generation and aggregate-key tweaking, and explicit failure behavior.
+NestedMuSig2 is based on the recursive construction described in [https://eprint.iacr.org/2026/223 Nested MuSig2]. This specification defines concrete conventions that are not fixed by the abstract construction in the paper. In particular, it uses BIP327 public-key aggregation, secp256k1 point encodings, BIP340 tagged hashes, BIP327 nonce generation and aggregate-key tweaking, and explicit failure behavior.
 
 The following subsections explain the principal design choices.
 
@@ -498,11 +531,15 @@ In particular, the specification reuses BIP327:
 * aggregate-key tweaking at the root; and
 * final root partial-signature aggregation.
 
-The intent is to introduce only the operations required for recursive composition. A nested subgroup is reduced to a plain public key, public nonce, and partial signature before it is processed by its parent. At the root, these values therefore have the same external forms as the corresponding values of ordinary BIP327 participants. For a signing tree of depth ''Λ = 1'', no intermediate recursive operation is required. For the same sorted participant-key list, tweak sequence, aggregate nonce, and message, the root key aggregation, root nonce coefficient, effective nonce, challenge, and final partial-signature aggregation therefore use the BIP327 computations.
+The intent is to introduce only the operations required for recursive composition. A nested subgroup is represented by a plain public key, public nonce, and partial signature when processed by its parent. At the root, these values therefore have the same external forms as the corresponding values of ordinary BIP327 participants.
+
+In the flat case, where ''&Lambda; = 1'' for every leaf signer, no intermediate recursive operation is required. For the same sorted participant-key list, tweak sequence, tweak modes, aggregate nonce, and message, the root key aggregation, root nonce coefficient, effective nonce, and challenge use the BIP327 computations. Final partial-signature aggregation also uses BIP327 unchanged.
 
 ===Sorting at Every Aggregation Node===
 
-BIP327 ''KeyAgg'' is order-dependent and provides ''KeySort'' for applications that require order-independent aggregation. This specification invokes ''KeySort'' independently at every aggregation node. This provides one canonical BIP327 participant-key ordering for each multiset of participant occurrences and avoids requiring every application to define an additional ordering convention for nested groups. Sorting is local to an aggregation node. An internal node first aggregates using its own sorted participant list, and the resulting aggregate plain public key then appears as one participant key in its parent's sorted list. Duplicate public-key occurrences remain distinct occurrences during this process.
+BIP327 ''KeyAgg'' is order-dependent and provides ''KeySort'' for applications that require order-independent aggregation. This specification invokes ''KeySort'' independently at every aggregation node. This provides one canonical BIP327 participant-key ordering for each multiset of participant occurrences and avoids requiring every application to define an additional ordering convention for nested groups.
+
+Sorting is local to an aggregation node. An internal node first aggregates using its own sorted participant list, and the resulting aggregate plain public key then appears as one participant key in its parent's sorted list. Duplicate public-key occurrences remain distinct occurrences during this process.
 
 ===Separate Intermediate and Root Nonce Binding===
 
@@ -514,15 +551,21 @@ This specification instantiates these roles with separate tagged hashes:
 * <code>NestedMuSig/aggnoncecoef</code> for intermediate binding; and
 * <code>MuSig/noncecoef</code> for root binding.
 
-The tags MUST remain distinct. Using a separate intermediate tag separates the two random-oracle roles. Retaining the existing <code>MuSig/noncecoef</code> calculation at the root preserves the BIP327 root computation in the flat ''Λ = 1'' case. Using <code>MuSig/noncecoef</code> at every aggregation level was considered and rejected because the intermediate and root computations serve different roles and have different inputs: intermediate binding is independent of the message, whereas root binding commits to it.
+Distinct tags provide domain separation between the two random-oracle roles. The difference in their inputs alone is insufficient to guarantee domain separation because BIP327 permits an empty message, in which case the intermediate and root computations could otherwise have identical hash inputs.
+
+Retaining the existing <code>MuSig/noncecoef</code> computation at the root preserves BIP327 compatibility.
 
 ===Message-Independent Intermediate Aggregation===
 
-The message is deliberately omitted from ''NonceAggExt''. This allows nonce aggregation within nested subgroups before the message is determined. Only the root nonce-binding factor and the final BIP340 challenge commit to the message. Including the message in intermediate binding would unnecessarily make every nested subgroup's first-round output message-specific and would remove this preprocessing property without being required by the referenced construction.
+The message is deliberately omitted from ''NonceAggExt''. This allows nonce aggregation within nested subgroups before the message is determined. Of the nonce-binding factors, only the root binding factor directly includes the message. The final BIP340 challenge also commits to the message.
+
+Although ''NonceGen'' may incorporate the message when it is already known, intermediate nonce aggregation does not require it. Including the message as an input to ''NonceAggExt'' would remove this preprocessing property without being required by the referenced construction.
 
 ===Retention of Internal Aggregate Nonces===
 
-A nested signer requires the internal, pre-binding aggregate nonce of each aggregation node on its path in order to reconstruct the intermediate binding factors during partial signing. An external nonce is insufficient because it already contains the binding transformation applied by ''NonceAggExt''. For this reason, every signing path carries the sequence ''(out<sub>0</sub>, ..., out<sub>Λ−1</sub>)''. The specification does not require a particular protocol for transporting these values. Implementations may store them directly or reconstruct them from authenticated or otherwise integrity-protected first-round transcript state.
+A nested signer requires the internal, pre-binding aggregate nonces of the aggregation nodes on its path in order to reconstruct the intermediate and root nonce-binding factors during partial signing. An external nonce is insufficient because it already contains the binding transformation applied by ''NonceAggExt''.
+
+For this reason, every signing path carries the sequence ''(out<sub>0</sub>, ..., out<sub>&Lambda;−1</sub>)''. The specification does not require a particular protocol for transporting these values. Implementations may store them directly or reconstruct them from authenticated or otherwise integrity-protected first-round transcript state.
 
 ===Path-Local Session Context===
 
@@ -533,26 +576,36 @@ At every aggregation level on its own path, the signer needs:
 * the other participant public keys at that level; and
 * the internal aggregate nonce for that level.
 
-These values are sufficient to reconstruct the key-aggregation and nonce-binding coefficients on the signer's path. A subtree that is not expanded on the signer's path can therefore be represented solely by its 33-byte aggregate plain public key. This preserves the abstraction boundary provided by nested aggregation and avoids requiring unrelated participants to learn the internal participant structure of other nested groups.
+The public key representing the signer at each level is derived recursively from its individual plain public key and the cosigner-key path. Together with the root tweak sequence, tweak modes, and message, these values are sufficient to reconstruct the key-aggregation and nonce-binding coefficients on the signer's path.
+
+A subtree that is not expanded on the signer's path can therefore be represented solely by its 33-byte aggregate plain public key. This preserves the abstraction boundary provided by nested aggregation and avoids requiring unrelated participants to learn the internal participant structure of other nested groups.
 
 ===Accumulated Coefficients===
 
-A leaf's contribution to the root aggregate key is multiplied by one BIP327 key-aggregation coefficient at every aggregation level on its path. Similarly, its second nonce contribution is transformed by one nonce-binding factor at every relevant level. Consequently, leaf signing uses the accumulated values ''b̌ = b<sub>0</sub>·...·b<sub>Λ−1</sub> mod n'' and ''č = c·a<sub>0</sub>·...·a<sub>Λ−1</sub> mod n''. These products are how the recursive tree collapses into a single root Schnorr verification equation. A nested subgroup has no separate aggregate secret signing key. Instead, its second-round contribution is the scalar sum of its descendants' contributions.
+A leaf's contribution to the root aggregate key is multiplied by one BIP327 key-aggregation coefficient at every aggregation level on its path. Similarly, its second nonce contribution is transformed by one nonce-binding factor at every aggregation level on that path.
+
+Consequently, leaf signing uses the accumulated values ''b&#780; = b<sub>0</sub>·...·b<sub>&Lambda;−1</sub> mod n'' and ''c&#780; = c·a<sub>0</sub>·...·a<sub>&Lambda;−1</sub> mod n''. These products allow the recursive contributions to satisfy a single root Schnorr verification equation.
+
+No participant is required to compute or possess the aggregate secret key corresponding to a nested subgroup. Instead, the subgroup's second-round contribution is the scalar sum of its descendants' partial signatures.
 
 ===Intermediate Partial-Signature Aggregation===
 
 Intermediate partial-signature aggregation consists only of scalar addition. No additional tweak term is introduced at a non-root node. Under the restrictions of this specification, intermediate aggregate keys are untweaked, and the required recursive key and nonce coefficients have already been incorporated into the descendants' partial signatures.
 
-After intermediate aggregation, a nested subgroup is represented at its parent by exactly three protocol objects:
+For key aggregation and the two signing rounds, a nested subgroup is represented at its parent by:
 * its 33-byte aggregate plain public key;
 * its 66-byte external nonce; and
 * its 32-byte aggregate partial signature.
 
-These objects satisfy the same form of partial-signature verification equation as a direct participant at the parent level.
+When generated according to this specification for a consistent signing session, these values satisfy the same form of partial-signature verification equation as those of a direct participant at the parent level.
 
 ===Root-Only Aggregate-Key Tweaking===
 
-The referenced Nested MuSig2 construction does not itself specify BIP327 aggregate-key tweaking. This specification permits BIP327 ''ApplyTweak'' only at the root because BIP327 already defines how root tweak parity and the accumulated tweak scalar are incorporated into signing and final signature aggregation. Allowing ''ApplyTweak'' at an intermediate node would introduce additional parity and additive tweak terms into the recursive relation between descendant partial signatures and the public key presented to the parent. The algorithms in this specification do not account for those terms. This BIP therefore does not define intermediate tweaking. This restriction does not imply that an extension supporting such tweaks is impossible; such an extension would require additional algorithms and separate security analysis.
+The referenced Nested MuSig2 construction does not itself specify BIP327 aggregate-key tweaking. This specification permits BIP327 ''ApplyTweak'' only at the root because BIP327 already defines how root tweak parity and the accumulated tweak scalar are incorporated into signing and final signature aggregation.
+
+Allowing ''ApplyTweak'' at an intermediate node would introduce additional parity and additive tweak terms into the recursive relation between descendant partial signatures and the public key presented to the parent. The algorithms in this specification do not account for those terms.
+
+This BIP therefore does not define intermediate tweaking. This restriction does not imply that an extension supporting such tweaks is impossible; such an extension would require additional algorithms and separate security analysis.
 
 ===Root Signature Aggregation===
 
@@ -565,7 +618,7 @@ By the time contributions reach the root, every nested subtree is represented in
 * the root tweak contribution is added exactly once; and
 * the final output has the ordinary 64-byte BIP340 signature encoding.
 
-No NestedMuSig2-specific object is exposed to the final BIP340 verifier.
+Ordinary BIP340 verification does not require any NestedMuSig2-specific protocol objects or knowledge of the internal signer tree.
 
 ==Backward Compatibility==
 
@@ -744,32 +797,41 @@ The individual plain public key stored in ''secnonce'' MUST correspond to the se
 
 ===Rogue-Key Resistance===
 
-Every aggregation node MUST use the BIP327 ''KeyAgg'' construction, including its key-aggregation coefficients. A node MUST NOT replace ''KeyAgg'' with simple elliptic-curve point addition. The key-aggregation coefficients provide MuSig-style protection against rogue-key attacks. The same protection is required independently at every level of a NestedMuSig2 tree. After a child node computes its BIP327 aggregate public key, its parent treats the resulting 33-byte plain public key as a single participant key. The parent does not need to know the participant keys inside the child subtree.
+Every aggregation node MUST use the BIP327 ''KeyAgg'' construction, including its key-aggregation coefficients. A node MUST NOT replace ''KeyAgg'' with simple elliptic-curve point addition.
+
+The key-aggregation coefficients are intended to preserve MuSig-style protection against rogue-key attacks independently at each aggregation level.
+
+After a child node computes its BIP327 aggregate public key, its parent treats the resulting 33-byte plain public key as a single participant key. The parent does not need to know the participant keys inside the child subtree.
 
 ===Recursive Nonce Binding===
 
-The intermediate nonce-binding transformation performed by ''NonceAggExt'' is security-critical. For every non-root aggregation node, the intermediate binding factor is derived from that node's 66-byte internal aggregate nonce followed by the 32-byte X-only encoding of its aggregate public-key point, as specified in [[#external-nonce-aggregation|AggNonceCoeffHash]]. The factor transforms the second aggregate nonce component before the node appears as a participant to its parent. A signer then accumulates the binding factors along its path: ''b̌ = b<sub>0</sub>·b<sub>1</sub>·...·b<sub>Λ−1</sub> mod n''.
+The intermediate nonce-binding transformation performed by ''NonceAggExt'' is security-critical. For every non-root aggregation node, the intermediate binding factor is derived from that node's 66-byte internal aggregate nonce followed by the 32-byte X-only encoding of its aggregate public-key point, as specified in [[#external-nonce-aggregation|External Nonce Aggregation]].
+
+The factor transforms the second aggregate nonce component before the node appears as a participant to its parent. A signer then accumulates the binding factors along its path: ''b&#780; = b<sub>0</sub>·b<sub>1</sub>·...·b<sub>&Lambda;−1</sub> mod n''.
 
 Implementations MUST NOT:
 * omit an intermediate binding factor;
 * substitute an external nonce for the corresponding internal aggregate nonce;
 * use the wrong intermediate aggregate public key;
 * change the order or serialization of the tagged-hash inputs;
-* include the message in an intermediate binding factor;
+* include the message as an additional input to an intermediate binding factor;
 * replace the intermediate tagged hash by the root tagged hash; or
 * apply a binding factor at the wrong aggregation level.
 
-Such modifications change the recursive signing equation and are not covered by this specification's security argument. The intermediate and root nonce-binding domains MUST remain distinct.
+Such modifications deviate from the specified construction and require separate security analysis. The intermediate and root nonce-binding domains MUST remain distinct.
 
 ===Internal and External Aggregate Nonces===
 
-Internal and external aggregate nonces are different protocol objects. An internal aggregate nonce ''out<sub>d</sub>'' is the output of ''NonceAgg'' before the node's intermediate binding factor is applied. An external nonce is the output of ''NonceAggExt'' and is the public nonce by which a nested node is represented at its parent. The internal aggregate nonce is required during signing to reconstruct ''b<sub>d</sub>''. Therefore, an external nonce MUST NOT be substituted for an internal nonce in ''nonce_path''. Implementations SHOULD use distinct types or otherwise clearly distinguish internal aggregate nonces from parent-facing external nonces.
+Internal and external aggregate nonces are different protocol objects. An internal aggregate nonce ''out<sub>d</sub>'' is the output of ''NonceAgg'' before the node's intermediate binding factor is applied. An external nonce is the output of ''NonceAggExt'' and is the public nonce by which a nested node is represented at its parent.
+
+The internal aggregate nonce is required during signing to reconstruct the corresponding nonce-binding factor. Therefore, an external nonce MUST NOT be substituted for an internal nonce in ''nonce_path''. Implementations SHOULD use distinct types or otherwise clearly distinguish internal aggregate nonces from parent-facing external nonces.
 
 ===Session Consistency===
 
-A partial signature is valid only for one exact signing session.
+Partial-signature verification is relative to the public key, public nonce, and Session Context supplied for verification.
 
 A leaf's signing computation depends on:
+* its individual plain public key;
 * every cosigner-key multiset on its path;
 * every internal aggregate nonce on its path;
 * the root aggregate-key tweak sequence;
@@ -777,7 +839,11 @@ A leaf's signing computation depends on:
 * the resulting root aggregate public key; and
 * the message.
 
-Changing any of these values changes the signing equation. Cached values derived from "GetSessionValues" MUST be reused only with the exact Session Context from which they were derived. Implementations SHOULD treat an accepted Session Context as immutable and MUST protect it and derived cached values against unauthorized modification during signing. A signer MUST verify at the application layer that the message and signing policy correspond to the action it intends to authorize before releasing its partial signature. Cryptographic validity of a Session Context does not by itself establish user or application authorization.
+Changes to these values may change the signing equation and invalidate a partial signature.
+
+Cached results of ''GetSessionValues'' MUST correspond to both the Session Context and the public-key argument from which they were derived. Implementations SHOULD treat an accepted Session Context as immutable and MUST protect it, computations derived from it, and cached results against unauthorized modification during signing.
+
+A signer MUST verify at the application layer that the message, aggregate public key, and signing policy correspond to the action it intends to authorize before releasing its partial signature. Cryptographic validity of a Session Context does not by itself establish user or application authorization.
 
 ===Malicious Aggregators===
 
@@ -822,7 +888,13 @@ Applications MAY impose a policy that rejects duplicate public keys, for example
 
 ===Aggregate-Key Tweaking===
 
-This specification supports BIP327 aggregate-key tweaking only at the root. ''ApplyTweak'' MUST NOT be applied to intermediate aggregate keys. An intermediate tweak introduces additional parity and additive tweak terms into the recursive key relation. The signing and aggregation equations defined by this BIP do not account for those terms. The referenced Nested MuSig2 construction does not itself specify BIP327 aggregate-key tweaking. Root-only tweaking is therefore a concrete extension defined by this BIP and deserves separate implementation and cryptographic review.
+This specification supports BIP327 aggregate-key tweaking only at the root. ''ApplyTweak'' MUST NOT be applied to intermediate aggregate keys.
+
+An intermediate tweak introduces additional parity and additive tweak terms into the recursive key relation. The signing and aggregation equations defined by this BIP do not account for those terms.
+
+The referenced Nested MuSig2 construction does not itself specify BIP327 aggregate-key tweaking. Root-only tweaking is therefore a concrete extension defined by this BIP and warrants separate implementation and cryptographic review.
+
+As in BIP327, applications SHOULD obtain aggregate-key tweaks according to the applicable key-derivation or output-key construction specification, rather than accepting arbitrary adversarially chosen tweak values.
 
 Implementations supporting root tweaks SHOULD include interoperability tests covering:
 * plain tweaks;
