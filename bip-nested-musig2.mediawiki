@@ -219,22 +219,26 @@ This restriction applies only to BIP327 aggregate-key tweaking at a non-root agg
 
 ===Nonce Generation===
 
-Each leaf signer generates its secret nonce and public nonce using the BIP327 algorithm ''NonceGen'' unchanged. All input requirements, optional-argument encodings, failure conditions, tagged hashes, and output semantics of BIP327 ''NonceGen'' apply. In particular, nonce generation uses the BIP327 tagged hashes <code>MuSig/aux</code> and <code>MuSig/nonce</code>. NestedMuSig2 does not introduce a separate tagged hash for leaf nonce generation. Nested-specific domain separation is introduced later, when ''NonceAggExt'' processes aggregate nonces. Nonce generation itself does not depend on the leaf signer's nesting depth. A leaf signer runs the same ''NonceGen'' algorithm whether it participates directly at the root or through one or more nested aggregation nodes.
+Each leaf signer generates its secret nonce and public nonce using the BIP327 algorithm ''NonceGen'' unchanged. All input requirements, optional-argument encodings, failure conditions, tagged hashes, and output semantics of BIP327 ''NonceGen'' apply. In particular, nonce generation uses the BIP327 tagged hashes <code>MuSig/aux</code> and <code>MuSig/nonce</code>. NestedMuSig2 does not introduce a separate tagged hash for leaf nonce generation. Nested-specific domain separation is introduced later, when ''NonceAggExt'' processes aggregate nonces. The nonce-generation algorithm is independent of the leaf signer's nesting depth. A leaf signer runs the same ''NonceGen'' algorithm whether it participates directly at the root or through one or more nested aggregation nodes.
 
-For a leaf signer whose path contains ''Λ'' aggregation levels, the arguments supplied to ''NonceGen'' have the following semantics:
-* The mandatory ''pk'' argument MUST be the signer's 33-byte individual plain public key ''pk<sub>Λ−1</sub>''. It MUST NOT be replaced by an intermediate subgroup aggregate public key or by the root aggregate public key.
-* The optional ''sk'' argument, when provided, MUST be the secret signing key corresponding to ''pk<sub>Λ−1</sub>''. It SHOULD be supplied whenever the secret key is available to the nonce-generation component.
-* The optional ''aggpk'' argument, when provided, MUST be the 32-byte X-only root aggregate public key after all root-level key aggregation and aggregate-key tweaks defined for the signing session have been applied. Equivalently, ''aggpk = GetXonlyPubkey(keyagg_ctx<sub>root</sub>)''. An intermediate subgroup aggregate public key MUST NOT be supplied as ''aggpk''. If the final root aggregate public key has not yet been determined when nonce generation is performed, ''aggpk'' MAY be omitted as permitted by BIP327.
+For a leaf signer whose path contains ''&Lambda;'' aggregation levels, the arguments supplied to ''NonceGen'' have the following semantics:
+* The mandatory ''pk'' argument MUST be the signer's 33-byte individual plain public key ''pk<sub>&Lambda;−1</sub>''. It MUST NOT be replaced by an intermediate subgroup aggregate public key or by the root aggregate public key.
+* The optional ''sk'' argument, when provided, MUST be the secret signing key corresponding to ''pk<sub>&Lambda;−1</sub>''. It SHOULD be supplied whenever the secret key is available to the nonce-generation component.
+* The optional ''aggpk'' argument, when provided, MUST be the 32-byte X-only root aggregate public key after all root-level key aggregation and aggregate-key tweaks defined for the signing session have been applied. Equivalently, ''aggpk = GetXonlyPubkey(keyagg_ctx<sub>root</sub>)''. An intermediate subgroup aggregate public key MUST NOT be supplied as ''aggpk''. The ''aggpk'' argument SHOULD be supplied when the final root aggregate public key is known. Otherwise, it MAY be omitted as permitted by BIP327.
 * The optional message ''m'' SHOULD be supplied if the message is already determined when ''NonceGen'' is invoked. It MAY be omitted when nonce generation is performed before the message is known. As in BIP327, an omitted message is distinct from a present message whose length is zero.
 * The optional ''extra_in'' argument MAY contain application-specific contextual data as described by BIP327, such as a session identifier, non-repeating counter, or other session-specific state. Applications MAY include NestedMuSig2-specific session context in this value as a defense-in-depth measure, but this specification does not define a mandatory encoding for such context.
 
-For the algorithms and test vectors in this specification, the secret nonce is represented as the 97-byte array ''secnonce = bytes(32, k<sub>1</sub>) ||bytes(32, k<sub>2</sub>) || pk<sub>Λ−1</sub>'', and the public nonce is represented as the 66-byte array ''pubnonce = cbytes(k<sub>1</sub>⋅G) || cbytes(k<sub>2</sub>⋅G)''. The ''secnonce'' is secret local signer state and MUST NOT be transmitted to another participant. Implementations MAY represent it internally using an opaque handle or another data structure instead of the 97-byte representation, provided that the two nonce scalars and the individual public key are retained with the semantics required by ''Sign''. The ''pubnonce'' is public protocol data. It is the leaf signer's first-round nonce contribution to the aggregation node in which the leaf directly participates.
+For the algorithms and test vectors in this specification, the secret nonce is represented as the 97-byte array ''secnonce = bytes(32, k<sub>1</sub>) || bytes(32, k<sub>2</sub>) || pk<sub>&Lambda;−1</sub>'', and the public nonce is represented as the 66-byte array ''pubnonce = cbytes(k<sub>1</sub>⋅G) || cbytes(k<sub>2</sub>⋅G)''. The ''secnonce'' is secret local signer state and MUST NOT be transmitted to another participant. Implementations MAY represent it internally using an opaque handle or another data structure instead of the 97-byte representation, provided that the two nonce scalars and the individual public key are retained with the semantics required by ''Sign''. The ''pubnonce'' is public protocol data. It is the leaf signer's first-round nonce contribution to the aggregation node in which the leaf directly participates.
 
-As required by BIP327, the internal value <code>rand'</code> used by ''NonceGen'' MUST be a freshly drawn, unbiased, uniformly random 32-byte value obtained from a high-quality cryptographically secure random generator. Nonce scalars MUST NOT be generated deterministically solely from the message, public keys, signing tree, or other signing-session parameters controlled or influenced by an adversary. The optional arguments to ''NonceGen'' provide defense in depth against certain failures of the randomness source, but they do not remove the requirement for fresh high-quality randomness.
+As required by BIP327, the internal value <code>rand'</code> used by ''NonceGen'' MUST be a freshly drawn, unbiased, uniformly random 32-byte value obtained from a cryptographically secure random number generator. Implementations MUST NOT replace this fresh randomness with deterministic derivation from the secret signing key, message, public keys, signing tree, or other signing-session parameters. The optional arguments to ''NonceGen'' provide defense in depth against certain failures of the randomness source, but they do not remove the requirement for fresh high-quality randomness.
 
-A ''secnonce'' MUST be used as input to at most one invocation of ''Sign''. It MUST be considered consumed even if that invocation subsequently fails. The same secret nonce MUST NOT be reused in another NestedMuSig2 session, a BIP327 MuSig2 session, or any other signing protocol. Implementations SHOULD enforce single use by keeping secret nonces behind opaque consuming handles or equivalent state, marking the nonce as consumed before performing signing operations, and securely erasing secret nonce scalars after they are no longer required. Only leaf signers invoke ''NonceGen''. An internal aggregation node representing a nested signing group derives its first-round contribution from its participants' public nonce contributions using ''NonceAgg'' followed, when applicable, by ''NonceAggExt''. Such a node MUST NOT generate an independent replacement nonce with ''NonceGen''.
+A ''secnonce'' MUST be used as input to at most one invocation of ''Sign''. Once supplied to ''Sign'', the secret nonce MUST be made unavailable for subsequent signing attempts, even if that invocation fails. Implementations MUST prevent reuse of the secret nonce before performing any subsequent signing operations that can fail.
 
-This specification does not define NestedMuSig2 variants of BIP327 ''CounterNonceGen'' or ''DeterministicSign''. Those algorithms MUST NOT be assumed to be applicable to NestedMuSig2 sessions solely because this specification reuses BIP327 ''NonceGen''. Support for such nonce-generation variants requires separate specification and security analysis.
+The same secret nonce MUST NOT be reused in another NestedMuSig2 session, a BIP327 MuSig2 session, or any other signing protocol. Implementations SHOULD enforce single use through opaque consuming handles or equivalent state-management mechanisms and SHOULD securely erase secret nonce scalars when they are no longer required.
+
+Only leaf signers invoke ''NonceGen''. An internal aggregation node representing a nested signing group derives its first-round contribution from its participants' public nonce contributions using ''NonceAgg'' followed, when applicable, by ''NonceAggExt''. Such a node MUST NOT generate an independent replacement nonce with ''NonceGen''.
+
+This specification does not define NestedMuSig2 variants of BIP327 ''CounterNonceGen'' or ''DeterministicSign''. Their use in NestedMuSig2 sessions is outside the scope of this specification. Support for such variants requires separate specification and security analysis.
 
 ===Nonce Aggregation===
 
@@ -386,9 +390,9 @@ Algorithm ''Sign(secnonce, sk, session_ctx)'':
 ** ''secnonce'': secret nonce state returned by ''NonceGen'' and not previously supplied to ''Sign''.
 ** ''sk'': the signer's 32-byte secret signing key.
 ** ''session_ctx'': the signer's Session Context.
-* ''Fail'' if the supplied ''secnonce'' does not have the representation required by this specification or the implementation's equivalent opaque secret-nonce representation.
-* Copy from ''secnonce'': ''k&prime;<sub>1</sub>'', ''k&prime;<sub>2</sub>'', and ''pk&prime;''. For the 97-byte reference representation, ''k&prime;<sub>1</sub> = int(secnonce[0:32])'', ''k&prime;<sub>2</sub> = int(secnonce[32:64])'', and ''pk&prime; = secnonce[64:97]''.
-* The secret nonce MUST now be marked consumed before performing any remaining operation that can fail. It MUST NOT be supplied to another invocation of ''Sign'', regardless of whether this invocation subsequently succeeds or fails. Implementations SHOULD securely erase the copied secret nonce scalars from persistent nonce state or use an API that consumes an opaque secret-nonce object.
+* Consume the supplied ''secnonce'' and obtain a local copy of its contents. Fail if the secret nonce state is unavailable, has already been consumed, or does not have the required representation.
+* Consumption MUST make the original secret nonce state unavailable to all subsequent invocations of ''Sign'', including concurrent invocations, before proceeding with the remaining signing operations. This requirement applies even if the current invocation subsequently fails.
+* From the local copy, obtain ''k&prime;<sub>1</sub>'', ''k&prime;<sub>2</sub>'', and ''pk&prime;''. For the 97-byte reference representation, these values are ''k&prime;<sub>1</sub> = int(secnonce[0:32])'', ''k&prime;<sub>2</sub> = int(secnonce[32:64])'', and ''pk&prime; = secnonce[64:97]''.
 * Fail if ''len(sk) ≠ 32''.
 * Fail if ''k&prime;<sub>i</sub> = 0'' or ''k&prime;<sub>i</sub> ≥ n'' for ''i = 1, 2''.
 * Let ''pk = IndividualPubkey(sk)''; fail if that fails.
@@ -403,6 +407,8 @@ Algorithm ''Sign(secnonce, sk, session_ctx)'':
 * Let ''pubnonce = cbytes(k&prime;<sub>1</sub>⋅G) || cbytes(k&prime;<sub>2</sub>⋅G)''.
 * If ''PartialSigVerify(psig, pubnonce, pk, session_ctx)'' returns failure, fail.
 * Return the 32-byte partial signature ''psig''.
+
+Implementations SHOULD securely erase the original secret nonce scalars after obtaining the local copy and erase temporary copies as soon as they are no longer required, regardless of whether signing succeeds or fails.
 
 The second-round contribution of a leaf signer is only ''psig''. The effective root aggregate nonce ''R'' is public and is deterministically reconstructed from the Session Context by signers, partial-signature verifiers, and the root aggregator. The partial-signature verification step is part of the signing algorithm and can detect an incorrect local signing computation before releasing a partial signature. It does not establish that every participant is using a consistent signing session.
 
@@ -681,7 +687,11 @@ If either resulting external nonce component is the point at infinity, ''NonceAg
 
 ===Session and Signing State===
 
-The reference Session Context represents ''(nonce_path, cosigner_key_path, tweaks, is_xonly_t, m)''. All Session Context fields are public. Secret nonce state is separate from the Session Context and MUST be treated as single-use. The reference implementation SHOULD model consumption explicitly, for example by using a mutable object whose nonce scalars are erased or marked unavailable when ''Sign'' begins. A call to ''Sign'' MUST consume its supplied secret nonce before performing any subsequent operation that can fail. A second invocation using the same secret-nonce state MUST fail. The reference implementation MAY copy secret-nonce values when required solely for deterministic tests, but such copies MUST be clearly marked as unsafe and MUST NOT be presented as an implementation pattern.
+The reference Session Context represents ''(nonce_path, cosigner_key_path, tweaks, is_xonly_t, m)''. Its fields contain public protocol data. Secret nonce state is separate from the Session Context and MUST be treated as single-use.
+
+The reference implementation SHOULD model consumption explicitly, for example by using a mutable object whose nonce scalars are erased or marked unavailable when ''Sign'' begins. A call to ''Sign'' MUST consume its supplied secret nonce before performing subsequent signing operations that can fail. A second invocation using the same secret nonce state MUST fail, regardless of whether the first invocation succeeded.
+
+The reference implementation MAY copy secret nonce values when required solely for deterministic tests. Such copies MUST be clearly identified as unsafe for real signing sessions and MUST NOT be presented as an implementation pattern.
 
 ===Session-Value Computation===
 
@@ -776,24 +786,31 @@ Nonce reuse can disclose the signer's secret key. This requirement applies even 
 * one session is NestedMuSig2 and another is ordinary BIP327 MuSig2; or
 * the nonce is reused only a small number of times.
 
-A ''secnonce'' supplied to ''Sign'' MUST therefore be considered permanently consumed when that invocation begins, regardless of whether the invocation later succeeds. Implementations SHOULD use opaque, consuming secret-nonce objects or equivalent state-management mechanisms that prevent accidental reuse. Where practical, secret nonce scalars SHOULD be securely erased after consumption. Retrying ''Sign'' with the same secret nonce after a parsing, network, coordinator, or Session Context failure is unsafe.
+A ''secnonce'' supplied to ''Sign'' MUST be consumed as specified in [[#partial-signing|Partial Signing]]. Consumption makes the secret nonce state unavailable for subsequent signing attempts, regardless of whether the current invocation succeeds or fails.
+
+Implementations SHOULD use opaque, consuming secret-nonce objects or equivalent state-management mechanisms that prevent accidental reuse. Secret nonce scalars SHOULD be securely erased when they are no longer required.
+
+Retrying ''Sign'' with the same secret nonce after a parsing, network, coordinator, or Session Context failure is unsafe.
 
 ===Nonce Generation===
 
 BIP327 ''NonceGen'' is used unchanged and its security requirements apply. In particular, the internal value <code>rand'</code> MUST be a fresh, unbiased, uniformly random 32-byte value obtained from a cryptographically secure random number generator.
 
-The nonce scalars MUST NOT be generated deterministically solely from:
-* the message;
-* public keys;
-* the signer tree;
-* aggregate nonces; or
-* other session parameters controlled or influenced by an adversary.
+Implementations MUST NOT replace this fresh randomness with deterministic derivation from the secret signing key, message, public keys, signing tree, aggregate nonces, or other signing-session parameters.
 
-The optional ''sk'', ''aggpk'', ''m'', and ''extra_in'' inputs provide defense in depth if randomness is accidentally repeated, but they do not replace the requirement for high-quality randomness. Applications that generate nonces before the message or complete signing policy is known retain less defense-in-depth information in ''NonceGen'' and must be especially careful to prevent reuse of stored nonce state. This specification does not define NestedMuSig2 variants of BIP327 ''CounterNonceGen'' or ''DeterministicSign''. Their security properties MUST NOT be assumed to carry over automatically to nested signing.
+The optional ''sk'', ''aggpk'', ''m'', and ''extra_in'' inputs provide defense in depth if randomness is accidentally repeated, but they do not replace the requirement for high-quality randomness.
+
+Applications that generate nonces before the message or complete signing policy is known may have less defense-in-depth information available to ''NonceGen'' and need to exercise particular care to prevent reuse of stored nonce state.
+
+This specification does not define NestedMuSig2 variants of BIP327 ''CounterNonceGen'' or ''DeterministicSign''. The security arguments for those variants do not, by themselves, establish their security in NestedMuSig2.
 
 ===Binding the Signing Key Before Nonce Publication===
 
-The individual plain public key stored in ''secnonce'' MUST correspond to the secret key later supplied to ''Sign''. For a leaf signer, this key is the signer's individual 33-byte plain public key. It is not an intermediate subgroup key or the root aggregate key. The public-key binding inherited from BIP327 ensures that the secret signing key is fixed before the corresponding public nonce is revealed. Removing this check can permit attacks in which an adversary chooses between related signing keys after observing nonce information. Leaf keys MAY be derived or tweaked before ''NonceGen'' is invoked. The final individual key pair that ''Sign'' will use, however, MUST already be determined when its public nonce is generated.
+The individual plain public key stored in ''secnonce'' MUST correspond to the secret key later supplied to ''Sign''. For a leaf signer, this key is the signer's individual 33-byte plain public key. It is not an intermediate subgroup key or the root aggregate key.
+
+The public-key binding inherited from BIP327 ensures that the secret signing key is determined before the corresponding public nonce is revealed. Removing this check can permit attacks in which an adversary influences the choice of related signing keys after observing nonce information.
+
+Leaf keys MAY be derived or tweaked before ''NonceGen'' is invoked. The final individual key pair that ''Sign'' will use MUST already be determined when its public nonce is generated.
 
 ===Rogue-Key Resistance===
 
